@@ -64,7 +64,7 @@ class MetinStone {
     this.respawnTimer = ENEMY_CONFIG.metin.respawnSeconds;
     this.mesh.visible = false;
     manager.vfx.spawnShockwave(this.x, this.z, 0xff2b4e, 3.6);
-    manager.onToast('Metin Taşı kırıldı! +0 Savaş Kılıcı ve Altın düştü!');
+    manager.onToast('Metin Taşı kırıldı! Kılıç, Zırh/Ekipman ve Altın düştü!');
     manager.lootSystem.dropFromMetin(this.x, this.z);
   }
 

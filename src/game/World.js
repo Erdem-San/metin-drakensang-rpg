@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BLACKSMITH_POS, MAP_BOUNDS, SAFE_ZONE } from './constants.js';
+import { ARMOR_SHOP_POS, BLACKSMITH_POS, ITEM_SHOP_POS, MAP_BOUNDS, SAFE_ZONE } from './constants.js';
 import { MeshFactory } from './MeshFactory.js';
 
 export class World {
@@ -8,6 +8,8 @@ export class World {
     this.obstacles = []; // { x, z, radius }
     this.groundMeshes = [];
     this.blacksmith = null;
+    this.itemShop = null;
+    this.armorShop = null;
     this.torchLights = [];
 
     this.buildLighting();
@@ -15,6 +17,7 @@ export class World {
     this.buildSafeTownStructures();
     this.buildFarmEnvironment();
     this.buildBlacksmith();
+    this.buildVendors();
   }
 
   buildLighting() {
@@ -226,6 +229,48 @@ export class World {
       x: BLACKSMITH_POS.x,
       z: BLACKSMITH_POS.z,
       mesh: root,
+    };
+  }
+
+  buildVendors() {
+    // Item Saticisi
+    const itemNpc = MeshFactory.createNpc({
+      bodyColor: 0x22684d,
+      accentColor: 0xe6b843,
+      ringColor: 0x45e8b0,
+    });
+    itemNpc.root.position.set(ITEM_SHOP_POS.x, 0, ITEM_SHOP_POS.z);
+    itemNpc.root.rotation.y = Math.PI * 0.15;
+    itemNpc.root.traverse((obj) => {
+      obj.userData.interactType = 'item_shop';
+    });
+    this.scene.add(itemNpc.root);
+    this.obstacles.push({ x: ITEM_SHOP_POS.x, z: ITEM_SHOP_POS.z, radius: 0.8 });
+    this.itemShop = {
+      name: 'Item Satıcısı',
+      x: ITEM_SHOP_POS.x,
+      z: ITEM_SHOP_POS.z,
+      mesh: itemNpc.root,
+    };
+
+    // Zirh Saticisi
+    const armorNpc = MeshFactory.createNpc({
+      bodyColor: 0x45346e,
+      accentColor: 0xc2cad8,
+      ringColor: 0xa685ff,
+    });
+    armorNpc.root.position.set(ARMOR_SHOP_POS.x, 0, ARMOR_SHOP_POS.z);
+    armorNpc.root.rotation.y = Math.PI * 0.55;
+    armorNpc.root.traverse((obj) => {
+      obj.userData.interactType = 'armor_shop';
+    });
+    this.scene.add(armorNpc.root);
+    this.obstacles.push({ x: ARMOR_SHOP_POS.x, z: ARMOR_SHOP_POS.z, radius: 0.8 });
+    this.armorShop = {
+      name: 'Zırh Satıcısı',
+      x: ARMOR_SHOP_POS.x,
+      z: ARMOR_SHOP_POS.z,
+      mesh: armorNpc.root,
     };
   }
 

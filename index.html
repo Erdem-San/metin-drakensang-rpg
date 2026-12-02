@@ -10,7 +10,7 @@
   <div id="game-root">
     <canvas id="game-canvas"></canvas>
 
-    <!-- 3D-projected floating labels (damage numbers, loot names, enemy HP bars) -->
+    <!-- 3D-projected floating labels -->
     <div id="world-overlay"></div>
 
     <!-- HUD Layer -->
@@ -38,7 +38,8 @@
           </div>
           <div class="player-stats-line">
             <span>Saldırı: <strong id="stat-atk">28</strong></span>
-            <span>Altın: <strong id="stat-gold" class="gold-text">0</strong></span>
+            <span>Defans: <strong id="stat-def">2</strong></span>
+            <span>Altın: <strong id="stat-gold" class="gold-text">60</strong></span>
             <span>Kağıt: <strong id="stat-scrolls" class="scroll-text">0</strong></span>
           </div>
           <div id="zone-badge" class="zone-badge safe">Güvenli Şehir</div>
@@ -70,8 +71,11 @@
           </div>
         </div>
         <div class="quick-buttons">
+          <button id="btn-mount" class="hud-btn" type="button" title="Ata Bin / İn (H)">
+            🐎 At <kbd>H</kbd>
+          </button>
           <button id="btn-inventory" class="hud-btn" type="button" title="Envanter (I)">
-            Envanter <kbd>I</kbd>
+            🎒 Envanter <kbd>I</kbd>
           </button>
           <button id="btn-sound" class="hud-btn" type="button" title="Sesi Aç/Kapat">
             Ses: Açık
@@ -86,8 +90,8 @@
       <div class="skill-bar-wrap">
         <div id="buff-bar" class="buff-bar"></div>
         <div class="skill-bar panel">
-          <button class="skill-slot" data-skill="basic" type="button" title="Düz Vuruş (Sol Tık)">
-            <span class="skill-key">LMB</span>
+          <button class="skill-slot" data-skill="basic" type="button" title="Düz Vuruş (Space / Sol Tık)">
+            <span class="skill-key">SPACE</span>
             <span class="skill-icon">⚔️</span>
             <span class="skill-name">Düz Vuruş</span>
             <span class="skill-cd hidden"></span>
@@ -113,61 +117,67 @@
             <span class="skill-cost">20 MP</span>
             <span class="skill-cd hidden"></span>
           </button>
+          <button id="slot-mount" class="skill-slot" type="button" title="At'a Bin / İn (H)">
+            <span class="skill-key">H</span>
+            <span class="skill-icon">🐎</span>
+            <span class="skill-name">At</span>
+          </button>
         </div>
         <div class="controls-hint">
-          <span><kbd>WASD</kbd> / <kbd>Sol Tık</kbd> Hareket &amp; Saldırı</span>
-          <span><kbd>Z</kbd> / <kbd>E</kbd> Topla &amp; Etkileşim</span>
-          <span><kbd>Tekerlek</kbd> Yakınlaştır</span>
+          <span><kbd>Sol Tık Basılı Tut</kbd> / <kbd>WASD</kbd> Yürü</span>
+          <span><kbd>Space</kbd> Düz Vuruş</span>
+          <span><kbd>H</kbd> At</span>
+          <span><kbd>Z</kbd>/<kbd>E</kbd> Topla</span>
           <span><kbd>I</kbd> Envanter</span>
         </div>
       </div>
-    </div>
 
-    <!-- Inventory Modal (I) -->
-    <div id="inventory-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="inv-title">
-      <div class="modal-window panel">
+      <!-- Docked Metin2-Style Inventory Panel (Right Side, Drag & Drop Enabled) -->
+      <div id="inventory-panel" class="docked-window inv-dock panel hidden" role="dialog" aria-labelledby="inv-title">
         <div class="modal-header">
-          <h2 id="inv-title">Envanter</h2>
-          <button class="close-btn" data-close="inventory-modal" type="button">&times;</button>
+          <h2 id="inv-title">Envanter (Metin2)</h2>
+          <button class="close-btn" data-close="inventory-panel" type="button">&times;</button>
         </div>
-        <div class="inv-summary">
-          <div class="currency-pill">
-            <span>Altın:</span>
-            <strong id="inv-gold" class="gold-text">0</strong>
-          </div>
-          <div class="currency-pill">
-            <span>Basma Kağıdı:</span>
-            <strong id="inv-scrolls" class="scroll-text">0</strong>
-          </div>
-          <div class="currency-pill">
-            <span>Toplam Saldırı:</span>
-            <strong id="inv-atk">28</strong>
-          </div>
-        </div>
-        <p class="modal-sub">Kuşanmak için bir kılıca tıkla. Demirci'de +9'a kadar basabilirsin.</p>
-        <div id="inventory-grid" class="inventory-grid"></div>
-      </div>
-    </div>
 
-    <!-- Blacksmith Upgrade Modal -->
-    <div id="blacksmith-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="bs-title">
-      <div class="modal-window blacksmith-window panel">
+        <!-- Equipment Paperdoll -->
+        <div class="paperdoll-section">
+          <div class="paperdoll-grid" id="equip-slots-grid"></div>
+        </div>
+
+        <!-- Currency & Stats Bar -->
+        <div class="inv-summary">
+          <span>Altın: <strong id="inv-gold" class="gold-text">60</strong></span>
+          <span>Kağıt: <strong id="inv-scrolls" class="scroll-text">0</strong></span>
+          <span>ATK: <strong id="inv-atk">28</strong></span>
+          <span>DEF: <strong id="inv-def">2</strong></span>
+        </div>
+
+        <!-- 5x6 Metin2 Bag Grid -->
+        <div id="bag-grid" class="bag-grid"></div>
+        <p class="modal-sub">Tıkla: Kuşan / Kullan · Sürükle: Taşı, Demirciye veya Satıcıya Bırak</p>
+      </div>
+
+      <!-- Docked Blacksmith Panel -->
+      <div id="blacksmith-panel" class="docked-window npc-dock panel hidden" role="dialog" aria-labelledby="bs-title">
         <div class="modal-header">
           <h2 id="bs-title">Demirci — Eşya Yükseltme</h2>
-          <button class="close-btn" data-close="blacksmith-modal" type="button">&times;</button>
+          <button class="close-btn" data-close="blacksmith-panel" type="button">&times;</button>
         </div>
         <div class="bs-currencies">
-          <span>Altın: <strong id="bs-gold" class="gold-text">0</strong></span>
+          <span>Altın: <strong id="bs-gold" class="gold-text">60</strong></span>
           <span>Basma Kağıdı: <strong id="bs-scrolls" class="scroll-text">0</strong></span>
+        </div>
+        <div id="bs-drop-zone" class="drop-zone">
+          ⚒️ Envanterden eşyayı buraya sürükle veya aşağıdan seç
         </div>
         <div class="bs-layout">
           <div class="bs-list-col">
-            <div class="bs-col-title">Kılıçların</div>
-            <div id="bs-sword-list" class="bs-sword-list"></div>
+            <div class="bs-col-title">Yükseltilebilir Eşyalar</div>
+            <div id="bs-item-list" class="bs-sword-list"></div>
           </div>
           <div class="bs-anvil-col">
             <div id="bs-preview" class="bs-preview">
-              <p class="bs-empty">Yükseltmek için soldan bir kılıç seç.</p>
+              <p class="bs-empty">Yükseltmek için eşya seç veya sürükle.</p>
             </div>
             <div id="bs-result-banner" class="bs-result-banner hidden"></div>
             <button id="bs-upgrade-btn" class="upgrade-btn" type="button" disabled>
@@ -175,10 +185,25 @@
             </button>
             <p class="bs-rule-note">
               Oranlar: +0→+3 (%100) · +4→+6 (%70) · +7→+9 (%40)<br />
-              Başarısız olursa eşya yanmaz, seviyesi 1 kademe düşer.
+              Başarısız olursa yanmaz, 1 seviye düşer.
             </p>
           </div>
         </div>
+      </div>
+
+      <!-- Docked Shop Panel (Item Saticisi & Zirh Saticisi) -->
+      <div id="shop-panel" class="docked-window npc-dock panel hidden" role="dialog" aria-labelledby="shop-title">
+        <div class="modal-header">
+          <h2 id="shop-title">Satıcı</h2>
+          <button class="close-btn" data-close="shop-panel" type="button">&times;</button>
+        </div>
+        <div class="bs-currencies">
+          <span>Mevcut Altın: <strong id="shop-gold" class="gold-text">60</strong></span>
+        </div>
+        <div id="shop-sell-zone" class="drop-zone sell-zone">
+          💰 Satmak istediğin eşyayı envanterden buraya sürükle!
+        </div>
+        <div id="shop-grid" class="shop-grid"></div>
       </div>
     </div>
   </div>

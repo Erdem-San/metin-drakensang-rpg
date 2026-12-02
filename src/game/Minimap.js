@@ -39,6 +39,16 @@ export class Minimap {
     const bs = this.toMap(world.blacksmith.x, world.blacksmith.z);
     this.drawDot(bs.px, bs.py, 4.5, '#4ba3ff', '#ffffff');
 
+    // Item Shop (Teal dot) & Armor Shop (Purple dot)
+    if (world.itemShop) {
+      const is = this.toMap(world.itemShop.x, world.itemShop.z);
+      this.drawDot(is.px, is.py, 4, '#38e8b0', '#ffffff');
+    }
+    if (world.armorShop) {
+      const as = this.toMap(world.armorShop.x, world.armorShop.z);
+      this.drawDot(as.px, as.py, 4, '#a685ff', '#ffffff');
+    }
+
     // Metin Stones (Red dots)
     for (const m of enemies.metins) {
       const p = this.toMap(m.x, m.z);

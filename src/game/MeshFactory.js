@@ -9,6 +9,10 @@ export const MeshFactory = {
   createWarrior() {
     const root = new THREE.Group();
 
+    // Rider group (moves up when mounted on horse)
+    const riderGroup = new THREE.Group();
+    root.add(riderGroup);
+
     // Body / Armor
     const bodyMat = new THREE.MeshStandardMaterial({
       color: 0x3b4d6b,
@@ -18,14 +22,14 @@ export const MeshFactory = {
     const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 0.72, 6, 12), bodyMat);
     body.position.y = 0.85;
     body.castShadow = true;
-    root.add(body);
+    riderGroup.add(body);
 
-    // Crimson Tabard / Belt
-    const tabardMat = new THREE.MeshStandardMaterial({ color: 0x9b2226, roughness: 0.6 });
+    // Crimson Tabard / Belt (changes color when Plate Armor equipped)
+    const tabardMat = new THREE.MeshStandardMaterial({ color: 0x9b2226, roughness: 0.6, metalness: 0.25 });
     const tabard = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.48, 0.44), tabardMat);
     tabard.position.y = 0.78;
     tabard.castShadow = true;
-    root.add(tabard);
+    riderGroup.add(tabard);
 
     // Shoulder Pauldrons
     const steelMat = new THREE.MeshStandardMaterial({
@@ -36,30 +40,59 @@ export const MeshFactory = {
     const leftPauldron = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.32), steelMat);
     leftPauldron.position.set(-0.42, 1.24, 0);
     leftPauldron.castShadow = true;
-    root.add(leftPauldron);
+    riderGroup.add(leftPauldron);
 
     const rightPauldron = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.32), steelMat);
     rightPauldron.position.set(0.42, 1.24, 0);
     rightPauldron.castShadow = true;
-    root.add(rightPauldron);
+    riderGroup.add(rightPauldron);
 
-    // Head / Helmet
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), steelMat);
+    // Head
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshStandardMaterial({ color: 0xd9a78b }));
     head.position.y = 1.62;
     head.castShadow = true;
-    root.add(head);
+    riderGroup.add(head);
 
+    // Equipable Helmet Mesh
+    const helmetMesh = new THREE.Group();
+    helmetMesh.position.y = 1.66;
+    const helmDome = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, 0.46), steelMat);
+    const helmCrest = new THREE.Mesh(
+      new THREE.BoxGeometry(0.1, 0.16, 0.44),
+      new THREE.MeshStandardMaterial({ color: 0xc92a2a })
+    );
+    helmCrest.position.y = 0.24;
     const visor = new THREE.Mesh(
       new THREE.BoxGeometry(0.32, 0.1, 0.08),
       new THREE.MeshStandardMaterial({ color: 0x151820 })
     );
-    visor.position.set(0, 1.64, 0.2);
-    root.add(visor);
+    visor.position.set(0, -0.02, 0.22);
+    helmetMesh.add(helmDome, helmCrest, visor);
+    helmetMesh.visible = false;
+    riderGroup.add(helmetMesh);
 
-    // Sword Arm + Pivot (positioned on right side, points forward +Z when swinging)
+    // Equipable Shield Mesh on Left Arm
+    const shieldGroup = new THREE.Group();
+    shieldGroup.position.set(-0.48, 0.98, 0.18);
+    shieldGroup.rotation.y = -0.35;
+    const shieldPlate = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.38, 0.32, 0.09, 6),
+      new THREE.MeshStandardMaterial({ color: 0x455a75, metalness: 0.72, roughness: 0.3 })
+    );
+    shieldPlate.rotation.x = Math.PI / 2;
+    const shieldBoss = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 8, 8),
+      new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85, roughness: 0.25 })
+    );
+    shieldBoss.position.z = 0.05;
+    shieldGroup.add(shieldPlate, shieldBoss);
+    shieldGroup.visible = false;
+    riderGroup.add(shieldGroup);
+
+    // Sword Arm + Pivot (Right side)
     const swordPivot = new THREE.Group();
     swordPivot.position.set(0.48, 1.08, 0.12);
-    root.add(swordPivot);
+    riderGroup.add(swordPivot);
 
     const hilt = new THREE.Mesh(
       new THREE.CylinderGeometry(0.045, 0.045, 0.28, 8),
@@ -70,7 +103,7 @@ export const MeshFactory = {
     swordPivot.add(hilt);
 
     const guard = new THREE.Mesh(
-      new THREE.BoxGeometry(0.32, 0.06, 0.08),
+      new THREE.BoxGeometry(0.34, 0.06, 0.08),
       new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.8, roughness: 0.25 })
     );
     guard.position.z = 0.24;
@@ -83,21 +116,28 @@ export const MeshFactory = {
       emissive: 0x000000,
       emissiveIntensity: 0,
     });
+    const bladeGroup = new THREE.Group();
     const blade = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.04, 1.15), bladeMat);
     blade.position.z = 0.84;
     blade.castShadow = true;
-    swordPivot.add(blade);
+    bladeGroup.add(blade);
 
     const tip = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.22, 4), bladeMat);
     tip.rotation.x = Math.PI / 2;
     tip.rotation.y = Math.PI / 4;
     tip.position.z = 1.5;
-    swordPivot.add(tip);
+    bladeGroup.add(tip);
+    swordPivot.add(bladeGroup);
 
-    // Sword aura point light (turns on for +7/+8/+9 or Hava Kilici)
+    // Sword aura point light
     const swordLight = new THREE.PointLight(0x00e5ff, 0, 5.5);
     swordLight.position.set(0, 0.1, 0.9);
     swordPivot.add(swordLight);
+
+    // Horse Mount Group (visible when mounted)
+    const horseGroup = this.createHorse();
+    horseGroup.visible = false;
+    root.add(horseGroup);
 
     // Subtle ground selection ring under player
     const ring = new THREE.Mesh(
@@ -115,11 +155,116 @@ export const MeshFactory = {
 
     return {
       root,
+      riderGroup,
+      horseGroup,
       body,
+      tabardMat,
+      helmetMesh,
+      shieldGroup,
       swordPivot,
+      bladeGroup,
       bladeMat,
       swordLight,
     };
+  },
+
+  createHorse() {
+    const horse = new THREE.Group();
+    const coatMat = new THREE.MeshStandardMaterial({ color: 0x6b3e26, roughness: 0.78 });
+    const maneMat = new THREE.MeshStandardMaterial({ color: 0x221814, roughness: 0.85 });
+    const saddleMat = new THREE.MeshStandardMaterial({ color: 0x8f2424, roughness: 0.65 });
+
+    // Body
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.68, 1.75), coatMat);
+    torso.position.set(0, 0.96, 0);
+    torso.castShadow = true;
+    horse.add(torso);
+
+    // Saddle
+    const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.14, 0.65), saddleMat);
+    saddle.position.set(0, 1.32, -0.05);
+    horse.add(saddle);
+
+    // Neck & Head
+    const neck = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.7, 0.42), coatMat);
+    neck.position.set(0, 1.42, 0.78);
+    neck.rotation.x = 0.42;
+    neck.castShadow = true;
+    horse.add(neck);
+
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.56), coatMat);
+    head.position.set(0, 1.74, 1.08);
+    head.rotation.x = 0.25;
+    head.castShadow = true;
+    horse.add(head);
+
+    const mane = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.68, 0.18), maneMat);
+    mane.position.set(0, 1.5, 0.65);
+    mane.rotation.x = 0.42;
+    horse.add(mane);
+
+    // Tail
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.62, 0.16), maneMat);
+    tail.position.set(0, 0.92, -0.98);
+    tail.rotation.x = -0.35;
+    horse.add(tail);
+
+    // 4 Legs
+    const legGeo = new THREE.CylinderGeometry(0.09, 0.075, 0.74, 7);
+    const legOffsets = [
+      [-0.24, 0.37, 0.62],
+      [0.24, 0.37, 0.62],
+      [-0.24, 0.37, -0.62],
+      [0.24, 0.37, -0.62],
+    ];
+    for (const [lx, ly, lz] of legOffsets) {
+      const leg = new THREE.Mesh(legGeo, coatMat);
+      leg.position.set(lx, ly, lz);
+      leg.castShadow = true;
+      horse.add(leg);
+    }
+
+    return horse;
+  },
+
+  createNpc({ bodyColor, accentColor, ringColor }) {
+    const root = new THREE.Group();
+    const robeMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.78 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xd9a78b, roughness: 0.7 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.5 });
+
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.38, 0.74, 6, 12), robeMat);
+    body.position.y = 0.88;
+    body.castShadow = true;
+    root.add(body);
+
+    const sash = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.22, 0.44), accentMat);
+    sash.position.y = 0.9;
+    root.add(sash);
+
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), skinMat);
+    head.position.y = 1.62;
+    head.castShadow = true;
+    root.add(head);
+
+    const hat = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.36, 6), accentMat);
+    hat.position.y = 1.98;
+    root.add(hat);
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.68, 0.85, 28),
+      new THREE.MeshBasicMaterial({
+        color: ringColor,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.7,
+      })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.03;
+    root.add(ring);
+
+    return { root };
   },
 
   createBlacksmith() {
@@ -139,7 +284,6 @@ export const MeshFactory = {
     head.castShadow = true;
     root.add(head);
 
-    // Beard
     const beard = new THREE.Mesh(
       new THREE.BoxGeometry(0.36, 0.22, 0.16),
       new THREE.MeshStandardMaterial({ color: 0x3b2a22 })
@@ -147,7 +291,6 @@ export const MeshFactory = {
     beard.position.set(0, 1.5, 0.19);
     root.add(beard);
 
-    // Hammer
     const hammerHandle = new THREE.Mesh(
       new THREE.CylinderGeometry(0.035, 0.035, 0.65, 8),
       new THREE.MeshStandardMaterial({ color: 0x6f4726 })
@@ -160,7 +303,6 @@ export const MeshFactory = {
     hammerHead.position.set(0.52, 1.24, 0.5);
     root.add(hammerHead);
 
-    // Friendly Blue Ring
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.7, 0.88, 28),
       new THREE.MeshBasicMaterial({
@@ -174,7 +316,6 @@ export const MeshFactory = {
     ring.position.y = 0.03;
     root.add(ring);
 
-    // Anvil beside Blacksmith
     const anvilBase = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.45, 0.48), ironMat);
     anvilBase.position.set(1.15, 0.225, 0.4);
     anvilBase.castShadow = true;
@@ -205,7 +346,6 @@ export const MeshFactory = {
     core.castShadow = true;
     root.add(core);
 
-    // Jagged shards
     const shardGeo = new THREE.ConeGeometry(0.42, 1.5, 5);
     const shardMat = new THREE.MeshStandardMaterial({
       color: 0x3b1827,
@@ -274,7 +414,6 @@ export const MeshFactory = {
     skull.castShadow = true;
     root.add(skull);
 
-    // Glowing red eye sockets
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff3b2f });
     const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.06, 0.05), eyeMat);
     eyeL.position.set(-0.08, 1.48, 0.17);
@@ -282,7 +421,6 @@ export const MeshFactory = {
     eyeR.position.set(0.08, 1.48, 0.17);
     root.add(eyeL, eyeR);
 
-    // Rusty Skeleton Blade
     const armPivot = new THREE.Group();
     armPivot.position.set(0.34, 1.05, 0.06);
     root.add(armPivot);
@@ -294,7 +432,6 @@ export const MeshFactory = {
     blade.position.z = 0.45;
     armPivot.add(blade);
 
-    // Stun indicator stars
     const stunGroup = new THREE.Group();
     stunGroup.position.y = 1.95;
     stunGroup.visible = false;
@@ -340,6 +477,19 @@ export const MeshFactory = {
       blade.position.y = 0.36;
       blade.rotation.z = 0.25;
       root.add(blade);
+    } else if (type === 'armor') {
+      const armorBox = new THREE.Mesh(
+        new THREE.BoxGeometry(0.45, 0.42, 0.32),
+        new THREE.MeshStandardMaterial({
+          color: 0xa2b9ff,
+          metalness: 0.7,
+          roughness: 0.28,
+          emissive: 0x1d3f91,
+          emissiveIntensity: 0.55,
+        })
+      );
+      armorBox.position.y = 0.32;
+      root.add(armorBox);
     } else if (type === 'scroll') {
       const scroll = new THREE.Mesh(
         new THREE.CylinderGeometry(0.14, 0.14, 0.52, 10),
@@ -368,7 +518,14 @@ export const MeshFactory = {
       root.add(coin);
     }
 
-    const beamColor = type === 'scroll' ? 0x3be8ff : type === 'sword' ? 0xffc83b : 0xffe57f;
+    const beamColor =
+      type === 'scroll'
+        ? 0x3be8ff
+        : type === 'armor'
+          ? 0x8daeff
+          : type === 'sword'
+            ? 0xffc83b
+            : 0xffe57f;
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.28, 0.42, 18),
       new THREE.MeshBasicMaterial({

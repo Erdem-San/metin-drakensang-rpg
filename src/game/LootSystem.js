@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ENEMY_CONFIG, PLAYER_CONFIG } from './constants.js';
+import { ENEMY_CONFIG, ITEM_TEMPLATES, METIN_ARMOR_DROPS, PLAYER_CONFIG } from './constants.js';
 import { MeshFactory } from './MeshFactory.js';
 import { soundFX } from './SoundFX.js';
 
@@ -18,17 +18,24 @@ export class LootSystem {
     this.onItemClickRequest = null;
   }
 
-  spawnLoot(type, x, z, amount = 1) {
-    const jitterX = x + (Math.random() - 0.5) * 1.4;
-    const jitterZ = z + (Math.random() - 0.5) * 1.4;
+  spawnLoot(type, x, z, amount = 1, templateId = null) {
+    const jitterX = x + (Math.random() - 0.5) * 1.6;
+    const jitterZ = z + (Math.random() - 0.5) * 1.6;
     const mesh = MeshFactory.createLootMesh(type);
     mesh.position.set(jitterX, 0, jitterZ);
     this.scene.add(mesh);
 
     let labelText = '';
-    if (type === 'sword') labelText = '+0 Savaş Kılıcı';
-    else if (type === 'scroll') labelText = 'Basma Kağıdı';
-    else labelText = `${amount} Altın`;
+    if (templateId && ITEM_TEMPLATES[templateId]) {
+      const tpl = ITEM_TEMPLATES[templateId];
+      labelText = tpl.upgradeable ? `+0 ${tpl.name}` : tpl.name;
+    } else if (type === 'sword') {
+      labelText = '+0 Savaş Kılıcı';
+    } else if (type === 'scroll') {
+      labelText = 'Basma Kağıdı';
+    } else {
+      labelText = `${amount} Altın`;
+    }
 
     const el = document.createElement('div');
     el.className = `loot-label ${type}`;
@@ -37,6 +44,7 @@ export class LootSystem {
     const item = {
       uid: `loot-${lootUid++}`,
       type,
+      templateId,
       amount,
       x: jitterX,
       z: jitterZ,
@@ -62,7 +70,10 @@ export class LootSystem {
   }
 
   dropFromMetin(x, z) {
-    this.spawnLoot('sword', x, z, 1);
+    // Drops +0 Savas Kilici, a random Armor/Gear piece, and Gold!
+    this.spawnLoot('sword', x, z, 1, 'war_sword');
+    const armorId = METIN_ARMOR_DROPS[Math.floor(Math.random() * METIN_ARMOR_DROPS.length)];
+    this.spawnLoot('armor', x, z, 1, armorId);
     const gold = 25 + Math.floor(Math.random() * 21);
     this.spawnLoot('gold', x, z, gold);
   }
@@ -71,7 +82,7 @@ export class LootSystem {
     const gold = 10 + Math.floor(Math.random() * 13);
     this.spawnLoot('gold', x, z, gold);
     if (Math.random() <= ENEMY_CONFIG.skeleton.scrollDropChance) {
-      this.spawnLoot('scroll', x, z, 1);
+      this.spawnLoot('scroll', x, z, 1, 'upgrade_scroll');
     }
   }
 
@@ -83,17 +94,18 @@ export class LootSystem {
 
     soundFX.playPickup();
 
-    if (item.type === 'sword') {
-      this.inventory.addSword(0);
-      this.vfx.spawnFloatingText(item.x, 1.4, item.z, '+0 Savaş Kılıcı', 'info-text');
-      this.onToast('Envantere eklendi: +0 Savaş Kılıcı');
+    if (item.type === 'gold') {
+      this.inventory.addGold(item.amount);
+      this.vfx.spawnFloatingText(item.x, 1.4, item.z, `+${item.amount} Altın`, 'info-text');
     } else if (item.type === 'scroll') {
-      this.inventory.addScrolls(item.amount);
+      this.inventory.addItem('upgrade_scroll', 0, item.amount);
       this.vfx.spawnFloatingText(item.x, 1.4, item.z, '+1 Basma Kağıdı', 'info-text');
       this.onToast('Envantere eklendi: Basma Kağıdı');
     } else {
-      this.inventory.addGold(item.amount);
-      this.vfx.spawnFloatingText(item.x, 1.4, item.z, `+${item.amount} Altın`, 'info-text');
+      const tplId = item.templateId || 'war_sword';
+      this.inventory.addItem(tplId, 0);
+      this.vfx.spawnFloatingText(item.x, 1.4, item.z, item.labelText, 'info-text');
+      this.onToast(`Envantere eklendi: ${item.labelText}`);
     }
     return true;
   }

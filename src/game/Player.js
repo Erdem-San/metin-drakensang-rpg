@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  ENEMY_CONFIG,
+  ITEM_TEMPLATES,
   MAP_BOUNDS,
   PLAYER_CONFIG,
   PLAYER_SPAWN,
@@ -26,93 +26,153 @@ export class Player {
     this.hp = PLAYER_CONFIG.maxHp;
     this.mp = PLAYER_CONFIG.maxMp;
 
+    this.mounted = false;
+
     this.moveDest = null;
     this.targetEnemy = null;
-    this.pendingBlacksmith = false;
+    this.pendingInteract = null; // 'blacksmith' | 'item_shop' | 'armor_shop' | null
     this.pendingLoot = null;
 
     this.attackTimer = 0;
     this.swingAnimTimer = 0;
     this.whirlAnimTimer = 0;
 
-    // Skills state
     this.cooldowns = { aura: 0, whirl: 0, dash: 0 };
     this.auraTimer = 0;
-    this.dashState = null; // { startX, startZ, endX, endZ, elapsed, duration, hitTarget }
+    this.dashState = null;
 
-    // Input keys
     this.keys = new Set();
 
-    const { root, swordPivot, bladeMat, swordLight } = MeshFactory.createWarrior();
-    this.mesh = root;
-    this.swordPivot = swordPivot;
-    this.bladeMat = bladeMat;
-    this.swordLight = swordLight;
+    const warrior = MeshFactory.createWarrior();
+    this.mesh = warrior.root;
+    this.riderGroup = warrior.riderGroup;
+    this.horseGroup = warrior.horseGroup;
+    this.tabardMat = warrior.tabardMat;
+    this.helmetMesh = warrior.helmetMesh;
+    this.shieldGroup = warrior.shieldGroup;
+    this.swordPivot = warrior.swordPivot;
+    this.bladeGroup = warrior.bladeGroup;
+    this.bladeMat = warrior.bladeMat;
+    this.swordLight = warrior.swordLight;
+
     this.mesh.position.set(this.x, 0, this.z);
     this.mesh.rotation.y = this.yaw;
     this.scene.add(this.mesh);
 
-    this.updateSwordVisual(0);
+    this.updateGearVisuals(0);
+  }
+
+  getMaxHp() {
+    return PLAYER_CONFIG.maxHp + this.inventory.getTotalStats().hp;
+  }
+
+  getDefense() {
+    return PLAYER_CONFIG.baseDefense + this.inventory.getTotalStats().def;
+  }
+
+  getMoveSpeed() {
+    const base = PLAYER_CONFIG.moveSpeed + this.inventory.getTotalStats().speed;
+    return this.mounted ? base * PLAYER_CONFIG.mountedSpeedBonus : base;
   }
 
   getAttackPower() {
-    const base = PLAYER_CONFIG.baseAttack + this.inventory.getEquippedBonus();
-    return this.auraTimer > 0 ? Math.round(base * SKILLS.aura.damageMultiplier) : base;
+    const base = PLAYER_CONFIG.baseAttack + this.inventory.getTotalStats().atk;
+    const mountedBonus = this.mounted ? 1.12 : 1.0;
+    const auraBonus = this.auraTimer > 0 ? SKILLS.aura.damageMultiplier : 1.0;
+    return Math.round(base * mountedBonus * auraBonus);
   }
 
-  getBaseAttackPower() {
-    return PLAYER_CONFIG.baseAttack + this.inventory.getEquippedBonus();
+  toggleMount() {
+    this.mounted = !this.mounted;
+    this.horseGroup.visible = this.mounted;
+    this.riderGroup.position.y = this.mounted ? 0.85 : 0;
+    soundFX.playAura();
+    this.vfx.spawnShockwave(this.x, this.z, 0xf5c542, 2.0);
+    this.vfx.spawnFloatingText(
+      this.x,
+      this.mounted ? 2.8 : 2.1,
+      this.z,
+      this.mounted ? 'At Çağrıldı!' : 'Attan İnildi',
+      'info-text'
+    );
+    this.onToast(this.mounted ? 'Ata bindin! (+%48 Hız, At Üstü Savaş Aktif)' : 'Attan indin.');
   }
 
-  setMoveDestination(x, z) {
+  heal(hpAmount, mpAmount) {
+    const maxHp = this.getMaxHp();
+    if (hpAmount > 0) {
+      this.hp = Math.min(maxHp, this.hp + hpAmount);
+      this.vfx.spawnFloatingText(this.x, 2.1, this.z, `+${hpAmount} CAN`, 'info-text');
+    }
+    if (mpAmount > 0) {
+      this.mp = Math.min(PLAYER_CONFIG.maxMp, this.mp + mpAmount);
+      this.vfx.spawnFloatingText(this.x, 2.3, this.z, `+${mpAmount} MANA`, 'aura-hit');
+    }
+    soundFX.playPickup();
+  }
+
+  setMoveDestination(x, z, showMarker = true) {
     this.moveDest = { x, z };
     this.targetEnemy = null;
-    this.pendingBlacksmith = false;
+    this.pendingInteract = null;
     this.pendingLoot = null;
-    this.vfx.spawnClickMarker(x, z, 0x52f295);
+    if (showMarker) {
+      this.vfx.spawnClickMarker(x, z, 0x52f295);
+    }
   }
 
   setTargetEnemy(enemy) {
     this.targetEnemy = enemy;
     this.moveDest = null;
-    this.pendingBlacksmith = false;
+    this.pendingInteract = null;
     this.pendingLoot = null;
     this.vfx.spawnClickMarker(enemy.x, enemy.z, 0xff5252);
   }
 
-  interactBlacksmith() {
-    this.pendingBlacksmith = true;
+  interactNpc(npcType) {
+    this.pendingInteract = npcType;
     this.targetEnemy = null;
     this.moveDest = null;
     this.pendingLoot = null;
-    this.vfx.spawnClickMarker(this.world.blacksmith.x, this.world.blacksmith.z, 0x4ba3ff);
+    const npc =
+      npcType === 'item_shop'
+        ? this.world.itemShop
+        : npcType === 'armor_shop'
+          ? this.world.armorShop
+          : this.world.blacksmith;
+    this.vfx.spawnClickMarker(npc.x, npc.z, 0x4ba3ff);
   }
 
   targetLoot(lootItem) {
     this.pendingLoot = lootItem;
-    this.pendingBlacksmith = false;
+    this.pendingInteract = null;
     this.targetEnemy = null;
     this.moveDest = null;
   }
 
   useSkill(skillId, enemies) {
     if (skillId === 'basic') {
+      if (this.attackTimer > 0) return;
+
       if (this.targetEnemy && this.targetEnemy.alive) {
         const range =
           this.targetEnemy.type === 'metin'
             ? PLAYER_CONFIG.metinAttackRange
             : PLAYER_CONFIG.attackRange;
         const dist = Math.hypot(this.targetEnemy.x - this.x, this.targetEnemy.z - this.z);
-        if (dist <= range && this.attackTimer <= 0) {
+        if (dist <= range) {
           this.performBasicAttack(this.targetEnemy);
+          return;
         }
+      }
+
+      // Spacebar / Basic Attack: hit closest enemy in melee range, or swing in front
+      const closest = enemies.findClosestInRange(this.x, this.z, PLAYER_CONFIG.metinAttackRange);
+      if (closest) {
+        this.targetEnemy = closest;
+        this.performBasicAttack(closest);
       } else {
-        // Swing at closest enemy in melee range if any
-        const closest = enemies.findClosestInRange(this.x, this.z, PLAYER_CONFIG.metinAttackRange);
-        if (closest && this.attackTimer <= 0) {
-          this.targetEnemy = closest;
-          this.performBasicAttack(closest);
-        }
+        this.performEmptySwing();
       }
       return;
     }
@@ -156,7 +216,6 @@ export class Player {
     }
 
     if (skillId === 'dash') {
-      // Pick targetEnemy if valid & reachable, else closest within maxDistance
       let target =
         this.targetEnemy &&
         this.targetEnemy.alive &&
@@ -195,6 +254,14 @@ export class Player {
     }
   }
 
+  performEmptySwing() {
+    this.attackTimer = PLAYER_CONFIG.attackCooldown;
+    this.swingAnimTimer = 0.22;
+    soundFX.playSwing();
+    const slashColor = this.auraTimer > 0 ? 0x00f5ff : 0xeef6ff;
+    this.vfx.spawnSlashArc(this.x, this.z, this.yaw, slashColor);
+  }
+
   performBasicAttack(enemy) {
     this.attackTimer = PLAYER_CONFIG.attackCooldown;
     this.swingAnimTimer = 0.24;
@@ -221,12 +288,12 @@ export class Player {
 
   takeDamage(amount) {
     if (isInsideSafeZone(this.x, this.z)) return;
-    this.hp = Math.max(0, this.hp - amount);
-    this.vfx.spawnFloatingText(this.x, 2.0, this.z, `-${amount}`, 'player-hit');
+    const reduced = Math.max(1, amount - Math.floor(this.getDefense() * 0.45));
+    this.hp = Math.max(0, this.hp - reduced);
+    this.vfx.spawnFloatingText(this.x, 2.0, this.z, `-${reduced}`, 'player-hit');
 
     if (this.hp <= 0) {
-      // Respawn cleanly in Safe Town without losing gear
-      this.hp = PLAYER_CONFIG.maxHp;
+      this.hp = this.getMaxHp();
       this.mp = PLAYER_CONFIG.maxMp;
       this.x = PLAYER_SPAWN.x;
       this.z = PLAYER_SPAWN.z;
@@ -242,7 +309,6 @@ export class Player {
     let x = Math.max(MAP_BOUNDS.minX, Math.min(MAP_BOUNDS.maxX, nx));
     let z = Math.max(MAP_BOUNDS.minZ, Math.min(MAP_BOUNDS.maxZ, nz));
 
-    // Safe Town perimeter walls (allow gate at x = -8.2, z in [-4.5, 4.5])
     const wallX = -8.2;
     if (Math.abs(x - wallX) < 0.85 && Math.abs(z) > 4.4 && Math.abs(z) < 16.4) {
       x = x < wallX ? wallX - 0.85 : wallX + 0.85;
@@ -256,7 +322,7 @@ export class Player {
       }
     }
 
-    const playerRadius = 0.55;
+    const playerRadius = this.mounted ? 0.72 : 0.55;
     const allObstacles = [...this.world.obstacles, ...enemyObstacles];
     for (const obs of allObstacles) {
       const dx = x - obs.x;
@@ -273,9 +339,26 @@ export class Player {
     return { x, z };
   }
 
-  updateSwordVisual(time) {
-    const equipped = this.inventory.getEquippedSword();
-    const level = equipped ? equipped.level : 0;
+  updateGearVisuals(time) {
+    const weapon = this.inventory.getEquippedWeapon();
+    const shield = this.inventory.equipped.shield;
+    const armor = this.inventory.equipped.armor;
+    const helmet = this.inventory.equipped.helmet;
+
+    // Show/hide Shield & Helmet & Plate Armor color
+    this.shieldGroup.visible = Boolean(shield);
+    this.helmetMesh.visible = Boolean(helmet);
+    this.tabardMat.color.setHex(armor ? 0x2c6e91 : 0x9b2226);
+
+    // Weapon length & scale (2H Longsword is noticeably longer and wider)
+    this.swordPivot.visible = Boolean(weapon);
+    if (weapon) {
+      const tpl = ITEM_TEMPLATES[weapon.templateId];
+      const is2H = Boolean(tpl && tpl.twoHanded);
+      this.bladeGroup.scale.set(is2H ? 1.35 : 1, 1, is2H ? 1.48 : 1);
+    }
+
+    const level = weapon ? weapon.level || 0 : 0;
 
     if (this.auraTimer > 0) {
       this.bladeMat.color.setHex(0xb8fcff);
@@ -315,25 +398,19 @@ export class Player {
   }
 
   update(dt, time, enemies, lootSystem, callbacks) {
-    // Cooldowns & Buffs
     for (const k of Object.keys(this.cooldowns)) {
       if (this.cooldowns[k] > 0) this.cooldowns[k] = Math.max(0, this.cooldowns[k] - dt);
     }
-    if (this.auraTimer > 0) {
-      this.auraTimer = Math.max(0, this.auraTimer - dt);
-    }
-    if (this.attackTimer > 0) {
-      this.attackTimer = Math.max(0, this.attackTimer - dt);
-    }
+    if (this.auraTimer > 0) this.auraTimer = Math.max(0, this.auraTimer - dt);
+    if (this.attackTimer > 0) this.attackTimer = Math.max(0, this.attackTimer - dt);
 
-    // Passive HP/MP Regeneration
+    const maxHp = this.getMaxHp();
     const inTown = isInsideSafeZone(this.x, this.z);
-    this.hp = Math.min(PLAYER_CONFIG.maxHp, this.hp + (inTown ? 18 : 3.5) * dt);
+    this.hp = Math.min(maxHp, this.hp + (inTown ? 18 : 3.5) * dt);
     this.mp = Math.min(PLAYER_CONFIG.maxMp, this.mp + (inTown ? 16 : 6.5) * dt);
 
     const enemyObs = enemies.getStaticObstacles();
 
-    // Handle Hamle Dash
     if (this.dashState) {
       this.dashState.elapsed += dt;
       const t = Math.min(1, this.dashState.elapsed / this.dashState.duration);
@@ -361,7 +438,11 @@ export class Player {
       return;
     }
 
-    // WASD Input Vector (aligned with 45-deg isometric camera at (+X, +Y, +Z))
+    // Spacebar held / pressed -> basic attack!
+    if (this.keys.has('Space') && this.attackTimer <= 0) {
+      this.useSkill('basic', enemies);
+    }
+
     let moveX = 0;
     let moveZ = 0;
     const up = this.keys.has('KeyW') || this.keys.has('ArrowUp');
@@ -390,26 +471,33 @@ export class Player {
 
     if (usingWasd) {
       this.moveDest = null;
-      this.pendingBlacksmith = false;
+      this.pendingInteract = null;
       this.pendingLoot = null;
       const len = Math.hypot(moveX, moveZ);
-      const vx = (moveX / len) * PLAYER_CONFIG.moveSpeed;
-      const vz = (moveZ / len) * PLAYER_CONFIG.moveSpeed;
+      const speed = this.getMoveSpeed();
+      const vx = (moveX / len) * speed;
+      const vz = (moveZ / len) * speed;
       const resolved = this.resolvePosition(this.x + vx * dt, this.z + vz * dt, enemyObs);
       this.x = resolved.x;
       this.z = resolved.z;
       this.yaw = Math.atan2(vx, vz);
-    } else if (this.pendingBlacksmith) {
-      const bs = this.world.blacksmith;
-      const dx = bs.x - this.x;
-      const dz = bs.z - this.z;
+    } else if (this.pendingInteract) {
+      const npc =
+        this.pendingInteract === 'item_shop'
+          ? this.world.itemShop
+          : this.pendingInteract === 'armor_shop'
+            ? this.world.armorShop
+            : this.world.blacksmith;
+      const dx = npc.x - this.x;
+      const dz = npc.z - this.z;
       const dist = Math.hypot(dx, dz);
       if (dist <= PLAYER_CONFIG.interactRange) {
-        this.pendingBlacksmith = false;
+        const type = this.pendingInteract;
+        this.pendingInteract = null;
         this.yaw = Math.atan2(dx, dz);
-        callbacks.onOpenBlacksmith();
+        callbacks.onOpenNpc(type);
       } else {
-        this.stepToward(bs.x, bs.z, dt, enemyObs);
+        this.stepToward(npc.x, npc.z, dt, enemyObs);
       }
     } else if (this.pendingLoot) {
       if (this.pendingLoot.collected) {
@@ -448,14 +536,13 @@ export class Player {
     } else if (this.moveDest) {
       const dx = this.moveDest.x - this.x;
       const dz = this.moveDest.z - this.z;
-      if (Math.hypot(dx, dz) < 0.2) {
+      if (Math.hypot(dx, dz) < 0.22) {
         this.moveDest = null;
       } else {
         this.stepToward(this.moveDest.x, this.moveDest.z, dt, enemyObs);
       }
     }
 
-    // Even while moving with WASD, auto-attack if next to selected alive target
     if (usingWasd && this.targetEnemy && this.targetEnemy.alive && this.attackTimer <= 0) {
       const range =
         this.targetEnemy.type === 'metin'
@@ -474,7 +561,7 @@ export class Player {
     const dz = tz - this.z;
     const dist = Math.hypot(dx, dz);
     if (dist < 0.01) return;
-    const step = Math.min(dist, PLAYER_CONFIG.moveSpeed * dt);
+    const step = Math.min(dist, this.getMoveSpeed() * dt);
     const nx = this.x + (dx / dist) * step;
     const nz = this.z + (dz / dist) * step;
     const resolved = this.resolvePosition(nx, nz, enemyObs);
@@ -502,6 +589,6 @@ export class Player {
       }
     }
 
-    this.updateSwordVisual(time);
+    this.updateGearVisuals(time);
   }
 }
