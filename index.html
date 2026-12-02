@@ -56,6 +56,12 @@
             <span id="target-hp-text" class="bar-text">95 / 95</span>
           </div>
         </div>
+
+        <!-- Quest Tracker -->
+        <div id="quest-card" class="quest-card panel">
+          <div class="quest-header">📜 Görevler</div>
+          <div id="quest-list" class="quest-list"></div>
+        </div>
       </div>
 
       <!-- Top-Right: Minimap & Utility Buttons -->
@@ -117,17 +123,35 @@
             <span class="skill-cost">20 MP</span>
             <span class="skill-cd hidden"></span>
           </button>
+          <button id="slot-hp-pot" class="skill-slot" type="button" title="Kırmızı İksir Kullan (4 / Q)">
+            <span class="skill-key">4</span>
+            <span class="skill-icon">🧪</span>
+            <span class="skill-name">Can Potu</span>
+            <span id="pot-hp-count" class="skill-cost">2</span>
+          </button>
+          <button id="slot-mp-pot" class="skill-slot" type="button" title="Mavi İksir Kullan (5 / F)">
+            <span class="skill-key">5</span>
+            <span class="skill-icon">⚗️</span>
+            <span class="skill-name">Mana Potu</span>
+            <span id="pot-mp-count" class="skill-cost">2</span>
+          </button>
           <button id="slot-mount" class="skill-slot" type="button" title="At'a Bin / İn (H)">
             <span class="skill-key">H</span>
             <span class="skill-icon">🐎</span>
             <span class="skill-name">At</span>
           </button>
+          <button id="slot-autoloot" class="skill-slot" type="button" title="Oto Kutu Toplama Aç/Kapat (O)">
+            <span class="skill-key">O</span>
+            <span class="skill-icon">🧲</span>
+            <span class="skill-name">Oto Topla</span>
+          </button>
         </div>
         <div class="controls-hint">
           <span><kbd>Sol Tık Basılı Tut</kbd> / <kbd>WASD</kbd> Yürü</span>
-          <span><kbd>Space</kbd> Düz Vuruş</span>
+          <span><kbd>Space</kbd> Toplu Vuruş</span>
+          <span><kbd>4</kbd>/<kbd>5</kbd> Pot</span>
+          <span><kbd>O</kbd> Oto Topla</span>
           <span><kbd>H</kbd> At</span>
-          <span><kbd>Z</kbd>/<kbd>E</kbd> Topla</span>
           <span><kbd>I</kbd> Envanter</span>
         </div>
       </div>
@@ -166,13 +190,14 @@
         <div class="bs-currencies">
           <span>Altın: <strong id="bs-gold" class="gold-text">60</strong></span>
           <span>Basma Kağıdı: <strong id="bs-scrolls" class="scroll-text">0</strong></span>
+          <span>Karanlık Öz: <strong id="bs-essence" class="rare-text">0</strong></span>
         </div>
         <div id="bs-drop-zone" class="drop-zone">
           ⚒️ Envanterden eşyayı buraya sürükle veya aşağıdan seç
         </div>
         <div class="bs-layout">
           <div class="bs-list-col">
-            <div class="bs-col-title">Yükseltilebilir Eşyalar</div>
+            <div class="bs-col-title">Yükseltilebilir / Dönüşebilir Eşyalar</div>
             <div id="bs-item-list" class="bs-sword-list"></div>
           </div>
           <div class="bs-anvil-col">
@@ -183,9 +208,12 @@
             <button id="bs-upgrade-btn" class="upgrade-btn" type="button" disabled>
               Yükselt (+Bas)
             </button>
+            <button id="bs-evolve-btn" class="evolve-btn hidden" type="button">
+              ✨ Epik Dönüşüm (+9 → Yeni +0)
+            </button>
             <p class="bs-rule-note">
-              Oranlar: +0→+3 (%100) · +4→+6 (%70) · +7→+9 (%40)<br />
-              Başarısız olursa yanmaz, 1 seviye düşer.
+              Basma: +0→+3 (%100) · +4→+6 (%70) · +7→+9 (%40)<br />
+              Dönüşüm: +9 Eşya + 2x Karanlık Öz + 150 Altın
             </p>
           </div>
         </div>

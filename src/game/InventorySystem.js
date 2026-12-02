@@ -1,5 +1,6 @@
 import {
   EQUIP_SLOTS,
+  EVOLUTION_COST,
   ITEM_TEMPLATES,
   getItemDisplayName,
   getItemStats,
@@ -67,18 +68,26 @@ export class InventorySystem {
   }
 
   getScrollCount() {
+    return this.getItemCount('upgrade_scroll');
+  }
+
+  getEssenceCount() {
+    return this.getItemCount('dark_essence');
+  }
+
+  getItemCount(templateId) {
     let total = 0;
     for (const it of this.bag) {
-      if (it && it.templateId === 'upgrade_scroll') total += it.count;
+      if (it && it.templateId === templateId) total += it.count;
     }
     return total;
   }
 
-  consumeScrolls(amount = 1) {
+  consumeMaterial(templateId, amount = 1) {
     let remaining = amount;
     for (let i = 0; i < this.bag.length && remaining > 0; i++) {
       const it = this.bag[i];
-      if (it && it.templateId === 'upgrade_scroll') {
+      if (it && it.templateId === templateId) {
         const take = Math.min(it.count, remaining);
         it.count -= take;
         remaining -= take;
@@ -86,6 +95,16 @@ export class InventorySystem {
       }
     }
     return remaining === 0;
+  }
+
+  consumeScrolls(amount = 1) {
+    return this.consumeMaterial('upgrade_scroll', amount);
+  }
+
+  useConsumableByTemplate(templateId, player) {
+    const idx = this.bag.findIndex((it) => it && it.templateId === templateId);
+    if (idx === -1) return { ok: false, reason: 'Çantanda iksir kalmadı!' };
+    return this.useBagItem(idx, player);
   }
 
   getEquippedWeapon() {
@@ -296,6 +315,42 @@ export class InventorySystem {
     item.level = Math.max(0, item.level - 1);
     this.notify();
     return { ok: true, success: false, oldLevel, newLevel: item.level, item };
+  }
+
+  evolveItem(uid) {
+    const found = this.findItemByUid(uid);
+    if (!found) return { ok: false, reason: 'Eşya bulunamadı.' };
+    const item = found.item;
+    const tpl = ITEM_TEMPLATES[item.templateId];
+    if (!tpl || !tpl.evolvesTo) {
+      return { ok: false, reason: 'Bu eşya dönüştürülemez.' };
+    }
+    if (item.level < 9) {
+      return { ok: false, reason: 'Dönüşüm için eşyanın +9 olması gerekir!' };
+    }
+    if (this.getEssenceCount() < EVOLUTION_COST.essenceCost) {
+      return {
+        ok: false,
+        reason: `Gereken: ${EVOLUTION_COST.essenceCost}x Karanlık Öz (Metin/Bosslardan düşer).`,
+      };
+    }
+    if (this.gold < EVOLUTION_COST.goldCost) {
+      return { ok: false, reason: `Yetersiz Altın! Gereken: ${EVOLUTION_COST.goldCost} Altın.` };
+    }
+
+    this.consumeMaterial('dark_essence', EVOLUTION_COST.essenceCost);
+    this.gold -= EVOLUTION_COST.goldCost;
+
+    const oldName = getItemDisplayName(item);
+    item.templateId = tpl.evolvesTo;
+    item.level = 0;
+    this.notify();
+    return {
+      ok: true,
+      oldName,
+      newName: getItemDisplayName(item),
+      item,
+    };
   }
 
   sellItem(uid) {

@@ -22,9 +22,14 @@ export class Minimap {
     const w = this.canvas.width;
     const h = this.canvas.height;
 
-    // Farm background
+    // Farm & Zone backgrounds
     ctx.fillStyle = '#233622';
     ctx.fillRect(0, 0, w, h);
+
+    // High Boss Zone tint on East
+    const bossStart = this.toMap(62, MAP_BOUNDS.minZ);
+    ctx.fillStyle = 'rgba(54, 24, 48, 0.55)';
+    ctx.fillRect(bossStart.px, 0, w - bossStart.px, h);
 
     // Safe Town rectangle
     const tl = this.toMap(SAFE_ZONE.minX, SAFE_ZONE.minZ);
@@ -35,38 +40,36 @@ export class Minimap {
     ctx.lineWidth = 1;
     ctx.strokeRect(tl.px, tl.py, br.px - tl.px, br.py - tl.py);
 
-    // Blacksmith (Blue dot)
+    // Town NPCs
     const bs = this.toMap(world.blacksmith.x, world.blacksmith.z);
-    this.drawDot(bs.px, bs.py, 4.5, '#4ba3ff', '#ffffff');
-
-    // Item Shop (Teal dot) & Armor Shop (Purple dot)
+    this.drawDot(bs.px, bs.py, 4, '#4ba3ff', '#ffffff');
     if (world.itemShop) {
       const is = this.toMap(world.itemShop.x, world.itemShop.z);
-      this.drawDot(is.px, is.py, 4, '#38e8b0', '#ffffff');
+      this.drawDot(is.px, is.py, 3.5, '#38e8b0', '#ffffff');
     }
     if (world.armorShop) {
       const as = this.toMap(world.armorShop.x, world.armorShop.z);
-      this.drawDot(as.px, as.py, 4, '#a685ff', '#ffffff');
+      this.drawDot(as.px, as.py, 3.5, '#a685ff', '#ffffff');
     }
 
-    // Metin Stones (Red dots)
+    // Metin Stones (color-coded by tier!)
     for (const m of enemies.metins) {
       const p = this.toMap(m.x, m.z);
       if (m.alive) {
-        this.drawDot(p.px, p.py, 4.5, '#ff4444', '#ffd0d0');
+        this.drawDot(p.px, p.py, 4.2, m.tierSpec.minimapColor, '#ffffff');
       } else {
         ctx.strokeStyle = 'rgba(255, 68, 68, 0.45)';
         ctx.beginPath();
-        ctx.arc(p.px, p.py, 4, 0, Math.PI * 2);
+        ctx.arc(p.px, p.py, 3.5, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
 
-    // Skeletons (Orange dots)
-    for (const s of enemies.skeletons) {
-      if (!s.alive) continue;
-      const p = this.toMap(s.x, s.z);
-      this.drawDot(p.px, p.py, 3, '#ff9f2e');
+    // Monsters & Boss
+    for (const mob of enemies.monsters) {
+      if (!mob.alive) continue;
+      const p = this.toMap(mob.x, mob.z);
+      this.drawDot(p.px, p.py, mob.spec.isBoss ? 4.5 : 2.6, mob.spec.minimapColor);
     }
 
     // Player (Green dot)

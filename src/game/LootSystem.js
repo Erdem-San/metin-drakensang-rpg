@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { ENEMY_CONFIG, ITEM_TEMPLATES, METIN_ARMOR_DROPS, PLAYER_CONFIG } from './constants.js';
+import {
+  ITEM_TEMPLATES,
+  METIN_LOW_ARMOR_DROPS,
+  PLAYER_CONFIG,
+  RARE_GEAR_DROPS,
+} from './constants.js';
 import { MeshFactory } from './MeshFactory.js';
 import { soundFX } from './SoundFX.js';
 
@@ -16,18 +21,25 @@ export class LootSystem {
     this.items = [];
     this.tmpVec = new THREE.Vector3();
     this.onItemClickRequest = null;
+    this.autoLootEnabled = false;
+  }
+
+  setAutoLoot(enabled) {
+    this.autoLootEnabled = enabled;
   }
 
   spawnLoot(type, x, z, amount = 1, templateId = null) {
-    const jitterX = x + (Math.random() - 0.5) * 1.6;
-    const jitterZ = z + (Math.random() - 0.5) * 1.6;
-    const mesh = MeshFactory.createLootMesh(type);
+    const jitterX = x + (Math.random() - 0.5) * 1.8;
+    const jitterZ = z + (Math.random() - 0.5) * 1.8;
+    const tpl = templateId ? ITEM_TEMPLATES[templateId] : null;
+    const visualType = tpl?.rare ? 'rare' : type;
+
+    const mesh = MeshFactory.createLootMesh(visualType);
     mesh.position.set(jitterX, 0, jitterZ);
     this.scene.add(mesh);
 
     let labelText = '';
-    if (templateId && ITEM_TEMPLATES[templateId]) {
-      const tpl = ITEM_TEMPLATES[templateId];
+    if (tpl) {
       labelText = tpl.upgradeable ? `+0 ${tpl.name}` : tpl.name;
     } else if (type === 'sword') {
       labelText = '+0 Savaş Kılıcı';
@@ -38,7 +50,7 @@ export class LootSystem {
     }
 
     const el = document.createElement('div');
-    el.className = `loot-label ${type}`;
+    el.className = `loot-label ${visualType}`;
     el.textContent = labelText;
 
     const item = {
@@ -69,20 +81,38 @@ export class LootSystem {
     this.items.push(item);
   }
 
-  dropFromMetin(x, z) {
-    // Drops +0 Savas Kilici, a random Armor/Gear piece, and Gold!
-    this.spawnLoot('sword', x, z, 1, 'war_sword');
-    const armorId = METIN_ARMOR_DROPS[Math.floor(Math.random() * METIN_ARMOR_DROPS.length)];
-    this.spawnLoot('armor', x, z, 1, armorId);
-    const gold = 25 + Math.floor(Math.random() * 21);
-    this.spawnLoot('gold', x, z, gold);
+  dropFromMetin(metin) {
+    const spec = metin.tierSpec;
+    this.spawnLoot('sword', metin.x, metin.z, 1, 'war_sword');
+    const armorId = METIN_LOW_ARMOR_DROPS[Math.floor(Math.random() * METIN_LOW_ARMOR_DROPS.length)];
+    this.spawnLoot('armor', metin.x, metin.z, 1, armorId);
+
+    const gold = spec.goldMin + Math.floor(Math.random() * (spec.goldMax - spec.goldMin + 1));
+    this.spawnLoot('gold', metin.x, metin.z, gold);
+
+    if (Math.random() <= spec.rareChance) {
+      const rareId = RARE_GEAR_DROPS[Math.floor(Math.random() * RARE_GEAR_DROPS.length)];
+      this.spawnLoot('rare', metin.x, metin.z, 1, rareId);
+    }
+    if (Math.random() <= spec.essenceChance) {
+      this.spawnLoot('essence', metin.x, metin.z, 1, 'dark_essence');
+    }
   }
 
-  dropFromSkeleton(x, z) {
-    const gold = 10 + Math.floor(Math.random() * 13);
-    this.spawnLoot('gold', x, z, gold);
-    if (Math.random() <= ENEMY_CONFIG.skeleton.scrollDropChance) {
-      this.spawnLoot('scroll', x, z, 1, 'upgrade_scroll');
+  dropFromMonster(monster) {
+    const spec = monster.spec;
+    const gold = spec.goldMin + Math.floor(Math.random() * (spec.goldMax - spec.goldMin + 1));
+    this.spawnLoot('gold', monster.x, monster.z, gold);
+
+    if (Math.random() <= spec.scrollDropChance) {
+      this.spawnLoot('scroll', monster.x, monster.z, 1, 'upgrade_scroll');
+    }
+    if (Math.random() <= spec.rareChance) {
+      const rareId = RARE_GEAR_DROPS[Math.floor(Math.random() * RARE_GEAR_DROPS.length)];
+      this.spawnLoot('rare', monster.x, monster.z, 1, rareId);
+    }
+    if (Math.random() <= spec.essenceChance) {
+      this.spawnLoot('essence', monster.x, monster.z, 1, 'dark_essence');
     }
   }
 
@@ -110,12 +140,12 @@ export class LootSystem {
     return true;
   }
 
-  collectNearby(playerX, playerZ) {
+  collectNearby(playerX, playerZ, maxRange = PLAYER_CONFIG.pickupRange) {
     let picked = 0;
     for (const item of this.items) {
       if (item.collected) continue;
       const dist = Math.hypot(item.x - playerX, item.z - playerZ);
-      if (dist <= PLAYER_CONFIG.pickupRange) {
+      if (dist <= maxRange) {
         if (this.collectItem(item)) picked++;
       }
     }
@@ -127,7 +157,10 @@ export class LootSystem {
     this.items = this.items.filter((i) => !i.collected);
   }
 
-  update(dt, time) {
+  update(dt, time, player) {
+    if (this.autoLootEnabled && player) {
+      this.collectNearby(player.x, player.z, PLAYER_CONFIG.autoPickupRange);
+    }
     this.cleanup();
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -138,12 +171,14 @@ export class LootSystem {
       item.mesh.position.y = Math.sin(time * 3.5 + item.x) * 0.06;
 
       this.tmpVec.set(item.x, 0.85, item.z).project(this.camera);
-      if (this.tmpVec.z >= 1) {
+      const px = (this.tmpVec.x * 0.5 + 0.5) * w;
+      const py = (-this.tmpVec.y * 0.5 + 0.5) * h;
+      if (this.tmpVec.z >= 1 || px < -40 || px > w + 40 || py < -20 || py > h + 20) {
         item.el.style.display = 'none';
       } else {
         item.el.style.display = 'block';
-        item.el.style.left = `${(this.tmpVec.x * 0.5 + 0.5) * w}px`;
-        item.el.style.top = `${(-this.tmpVec.y * 0.5 + 0.5) * h}px`;
+        item.el.style.left = `${px}px`;
+        item.el.style.top = `${py}px`;
       }
     }
   }

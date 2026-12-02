@@ -30,7 +30,7 @@ export class Player {
 
     this.moveDest = null;
     this.targetEnemy = null;
-    this.pendingInteract = null; // 'blacksmith' | 'item_shop' | 'armor_shop' | null
+    this.pendingInteract = null;
     this.pendingLoot = null;
 
     this.attackTimer = 0;
@@ -47,12 +47,16 @@ export class Player {
     this.mesh = warrior.root;
     this.riderGroup = warrior.riderGroup;
     this.horseGroup = warrior.horseGroup;
-    this.tabardMat = warrior.tabardMat;
+    this.armorMat = warrior.armorMat;
     this.helmetMesh = warrior.helmetMesh;
+    this.helmetMat = warrior.helmetMat;
+    this.helmHorns = warrior.helmHorns;
     this.shieldGroup = warrior.shieldGroup;
+    this.shieldMat = warrior.shieldMat;
     this.swordPivot = warrior.swordPivot;
     this.bladeGroup = warrior.bladeGroup;
     this.bladeMat = warrior.bladeMat;
+    this.mythicSwordDecor = warrior.mythicSwordDecor;
     this.swordLight = warrior.swordLight;
 
     this.mesh.position.set(this.x, 0, this.z);
@@ -150,9 +154,15 @@ export class Player {
     this.moveDest = null;
   }
 
-  useSkill(skillId, enemies) {
+  useSkill(skillId, enemies, isSpaceCleave = false) {
     if (skillId === 'basic') {
       if (this.attackTimer > 0) return;
+
+      // Spacebar performs Metin2-style AoE cleave hitting ALL enemies in melee range!
+      if (isSpaceCleave) {
+        this.performSpaceCleave(enemies);
+        return;
+      }
 
       if (this.targetEnemy && this.targetEnemy.alive) {
         const range =
@@ -166,8 +176,7 @@ export class Player {
         }
       }
 
-      // Spacebar / Basic Attack: hit closest enemy in melee range, or swing in front
-      const closest = enemies.findClosestInRange(this.x, this.z, PLAYER_CONFIG.metinAttackRange);
+      const closest = enemies.findClosestInRange(this.x, this.z, PLAYER_CONFIG.cleaveRadius);
       if (closest) {
         this.targetEnemy = closest;
         this.performBasicAttack(closest);
@@ -207,7 +216,7 @@ export class Player {
       const dmg = Math.round(this.getAttackPower() * spec.damageMultiplier);
       const hits = enemies.getAliveInRadius(this.x, this.z, spec.radius);
       for (const e of hits) {
-        this.applyDamageToEnemy(e, dmg, 'skill-hit');
+        this.applyDamageToEnemy(e, dmg, 'skill-hit', 1.25);
       }
       if (hits.length === 0) {
         this.vfx.spawnFloatingText(this.x, 2.1, this.z, 'Kılıç Çevirme!', 'skill-hit');
@@ -254,6 +263,30 @@ export class Player {
     }
   }
 
+  performSpaceCleave(enemies) {
+    this.attackTimer = PLAYER_CONFIG.attackCooldown;
+    this.swingAnimTimer = 0.24;
+
+    const hits = enemies.getAliveInRadius(this.x, this.z, PLAYER_CONFIG.cleaveRadius);
+    if (hits.length > 0) {
+      const primary = hits[0];
+      this.yaw = Math.atan2(primary.x - this.x, primary.z - this.z);
+      if (!this.targetEnemy || !this.targetEnemy.alive) {
+        this.targetEnemy = primary;
+      }
+    }
+
+    soundFX.playSwing();
+    const slashColor = this.auraTimer > 0 ? 0x00f5ff : 0xeef6ff;
+    this.vfx.spawnSlashArc(this.x, this.z, this.yaw, slashColor);
+
+    const dmg = this.getAttackPower();
+    const style = this.auraTimer > 0 ? 'aura-hit' : 'basic-hit';
+    for (const enemy of hits) {
+      this.applyDamageToEnemy(enemy, dmg, style, 0.85);
+    }
+  }
+
   performEmptySwing() {
     this.attackTimer = PLAYER_CONFIG.attackCooldown;
     this.swingAnimTimer = 0.22;
@@ -275,14 +308,17 @@ export class Player {
     this.vfx.spawnSlashArc(this.x, this.z, this.yaw, slashColor);
 
     const dmg = this.getAttackPower();
-    this.applyDamageToEnemy(enemy, dmg, this.auraTimer > 0 ? 'aura-hit' : 'basic-hit');
+    this.applyDamageToEnemy(enemy, dmg, this.auraTimer > 0 ? 'aura-hit' : 'basic-hit', 0.8);
   }
 
-  applyDamageToEnemy(enemy, amount, styleClass) {
+  applyDamageToEnemy(enemy, amount, styleClass, knockbackStrength = 0.8) {
     if (!enemy || !enemy.alive) return;
     soundFX.playHit();
     enemy.takeDamage(amount, this);
-    const labelY = enemy.type === 'metin' ? 2.8 : 2.1;
+    if (enemy.alive && enemy.type !== 'metin' && knockbackStrength > 0) {
+      enemy.applyKnockback(this.x, this.z, knockbackStrength);
+    }
+    const labelY = enemy.type === 'metin' ? 2.8 : 2.15;
     this.vfx.spawnFloatingText(enemy.x, labelY, enemy.z, `-${amount}`, styleClass);
   }
 
@@ -339,60 +375,114 @@ export class Player {
     return { x, z };
   }
 
+  applyTierGlow(mat, level, baseHex, isMythic, time) {
+    mat.color.setHex(baseHex);
+    if (level >= 9) {
+      mat.emissive.setHex(isMythic ? 0x00e5ff : 0xff5500);
+      mat.emissiveIntensity = 1.65 + Math.sin(time * 7) * 0.3;
+    } else if (level === 8) {
+      mat.emissive.setHex(0xff6a00);
+      mat.emissiveIntensity = 1.15;
+    } else if (level === 7) {
+      mat.emissive.setHex(0x4c6ef5);
+      mat.emissiveIntensity = 0.8;
+    } else if (isMythic) {
+      mat.emissive.setHex(0x1864ab);
+      mat.emissiveIntensity = 0.35;
+    } else {
+      mat.emissive.setHex(0x000000);
+      mat.emissiveIntensity = 0;
+    }
+  }
+
   updateGearVisuals(time) {
     const weapon = this.inventory.getEquippedWeapon();
     const shield = this.inventory.equipped.shield;
     const armor = this.inventory.equipped.armor;
     const helmet = this.inventory.equipped.helmet;
 
-    // Show/hide Shield & Helmet & Plate Armor color
-    this.shieldGroup.visible = Boolean(shield);
-    this.helmetMesh.visible = Boolean(helmet);
-    this.tabardMat.color.setHex(armor ? 0x2c6e91 : 0x9b2226);
+    // Armor visual & +7/+8/+9 glow
+    let armorBaseHex = 0x9b2226;
+    if (armor) {
+      if (armor.templateId === 'blue_steel_armor') armorBaseHex = 0x1c7ed6;
+      else if (armor.templateId === 'spirit_armor') armorBaseHex = 0x5f3dc4;
+      else armorBaseHex = 0x2c6e91;
+    }
+    this.applyTierGlow(
+      this.armorMat,
+      armor ? armor.level : 0,
+      armorBaseHex,
+      Boolean(armor && ITEM_TEMPLATES[armor.templateId]?.mythic),
+      time
+    );
 
-    // Weapon length & scale (2H Longsword is noticeably longer and wider)
+    // Shield visual & +7/+8/+9 glow
+    this.shieldGroup.visible = Boolean(shield);
+    if (shield) {
+      const shieldHex =
+        shield.templateId === 'titan_shield'
+          ? 0x2b8a6e
+          : shield.templateId === 'falcon_shield'
+            ? 0x9c5a25
+            : 0x455a75;
+      this.applyTierGlow(
+        this.shieldMat,
+        shield.level,
+        shieldHex,
+        Boolean(ITEM_TEMPLATES[shield.templateId]?.mythic),
+        time
+      );
+    }
+
+    // Helmet visual & +7/+8/+9 glow
+    this.helmetMesh.visible = Boolean(helmet);
+    if (helmet) {
+      const helmTpl = ITEM_TEMPLATES[helmet.templateId];
+      const helmHex =
+        helmet.templateId === 'fear_mask'
+          ? 0x3b2a54
+          : helmet.templateId === 'ghost_helmet'
+            ? 0x8f9bb3
+            : 0xb0bac9;
+      this.helmHorns.visible = Boolean(helmTpl?.mythic);
+      this.applyTierGlow(this.helmetMat, helmet.level, helmHex, Boolean(helmTpl?.mythic), time);
+    }
+
+    // Weapon visual & +7/+8/+9 glow
     this.swordPivot.visible = Boolean(weapon);
     if (weapon) {
       const tpl = ITEM_TEMPLATES[weapon.templateId];
       const is2H = Boolean(tpl && tpl.twoHanded);
-      this.bladeGroup.scale.set(is2H ? 1.35 : 1, 1, is2H ? 1.48 : 1);
-    }
+      const isMythic = Boolean(tpl && tpl.mythic);
+      this.bladeGroup.scale.set(is2H ? 1.35 : isMythic ? 1.2 : 1, 1, is2H ? 1.48 : isMythic ? 1.25 : 1);
+      this.mythicSwordDecor.visible = isMythic;
 
-    const level = weapon ? weapon.level || 0 : 0;
-
-    if (this.auraTimer > 0) {
-      this.bladeMat.color.setHex(0xb8fcff);
-      this.bladeMat.emissive.setHex(0x00e5ff);
-      this.bladeMat.emissiveIntensity = 2.1 + Math.sin(time * 10) * 0.25;
-      this.swordLight.color.setHex(0x00e5ff);
-      this.swordLight.intensity = 2.4;
-      return;
-    }
-
-    this.bladeMat.color.setHex(0xd9e2ec);
-
-    if (level >= 9) {
-      this.bladeMat.emissive.setHex(0xff5500);
-      this.bladeMat.emissiveIntensity = 1.85 + Math.sin(time * 7) * 0.35;
-      this.swordLight.color.setHex(0xffaa22);
-      this.swordLight.intensity = 2.2;
-    } else if (level === 8) {
-      this.bladeMat.emissive.setHex(0xff6a00);
-      this.bladeMat.emissiveIntensity = 1.25;
-      this.swordLight.color.setHex(0xff7722);
-      this.swordLight.intensity = 1.4;
-    } else if (level === 7) {
-      this.bladeMat.emissive.setHex(0x5568ff);
-      this.bladeMat.emissiveIntensity = 0.9;
-      this.swordLight.color.setHex(0x6b7cff);
-      this.swordLight.intensity = 1.05;
-    } else if (level >= 4) {
-      this.bladeMat.emissive.setHex(0x284b72);
-      this.bladeMat.emissiveIntensity = 0.25;
-      this.swordLight.intensity = 0;
+      if (this.auraTimer > 0) {
+        this.bladeMat.color.setHex(0xb8fcff);
+        this.bladeMat.emissive.setHex(0x00e5ff);
+        this.bladeMat.emissiveIntensity = 2.1 + Math.sin(time * 10) * 0.25;
+        this.swordLight.color.setHex(0x00e5ff);
+        this.swordLight.intensity = 2.4;
+      } else {
+        const bladeHex = isMythic ? 0x99f6ff : tpl?.rare ? 0xffd8a8 : 0xd9e2ec;
+        this.applyTierGlow(this.bladeMat, weapon.level, bladeHex, isMythic, time);
+        if (weapon.level >= 9) {
+          this.swordLight.color.setHex(isMythic ? 0x00f0ff : 0xffaa22);
+          this.swordLight.intensity = 2.2;
+        } else if (weapon.level === 8) {
+          this.swordLight.color.setHex(0xff7722);
+          this.swordLight.intensity = 1.4;
+        } else if (weapon.level === 7) {
+          this.swordLight.color.setHex(0x6b7cff);
+          this.swordLight.intensity = 1.05;
+        } else if (isMythic) {
+          this.swordLight.color.setHex(0x3bc9db);
+          this.swordLight.intensity = 0.9;
+        } else {
+          this.swordLight.intensity = 0;
+        }
+      }
     } else {
-      this.bladeMat.emissive.setHex(0x000000);
-      this.bladeMat.emissiveIntensity = 0;
       this.swordLight.intensity = 0;
     }
   }
@@ -426,8 +516,8 @@ export class Player {
         this.swingAnimTimer = 0.22;
         if (hit && hit.alive) {
           const dmg = Math.round(this.getAttackPower() * SKILLS.dash.damageMultiplier);
-          this.applyDamageToEnemy(hit, dmg, 'stun-hit');
-          if (hit.type === 'skeleton') {
+          this.applyDamageToEnemy(hit, dmg, 'stun-hit', 1.1);
+          if (hit.type !== 'metin') {
             hit.stun(SKILLS.dash.stunDuration);
             this.vfx.spawnFloatingText(hit.x, 2.55, hit.z, 'SERSEMLEDİ!', 'stun-hit');
           }
@@ -438,9 +528,9 @@ export class Player {
       return;
     }
 
-    // Spacebar held / pressed -> basic attack!
+    // Spacebar held -> AoE Cleave basic attack!
     if (this.keys.has('Space') && this.attackTimer <= 0) {
-      this.useSkill('basic', enemies);
+      this.useSkill('basic', enemies, true);
     }
 
     let moveX = 0;

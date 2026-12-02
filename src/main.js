@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   ARMOR_SHOP_STOCK,
   EQUIP_SLOTS,
+  EVOLUTION_COST,
   ITEM_SHOP_STOCK,
   ITEM_TEMPLATES,
   PLAYER_CONFIG,
@@ -17,25 +18,23 @@ import { LootSystem } from './game/LootSystem.js';
 import { EnemyManager } from './game/Enemies.js';
 import { Player } from './game/Player.js';
 import { Minimap } from './game/Minimap.js';
+import { QuestSystem } from './game/QuestSystem.js';
 import { soundFX } from './game/SoundFX.js';
 
 const canvas = document.getElementById('game-canvas');
 const overlayEl = document.getElementById('world-overlay');
 
-// Renderer
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-// Scene
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x13161f);
-scene.fog = new THREE.Fog(0x13161f, 38, 72);
+scene.fog = new THREE.Fog(0x13161f, 40, 82);
 
-// Isometric 45-degree Camera
-const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.5, 140);
+const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.5, 160);
 let cameraZoom = 18;
 const MIN_ZOOM = 9;
 const MAX_ZOOM = 34;
@@ -52,12 +51,17 @@ const statScrolls = document.getElementById('stat-scrolls');
 const weaponLabel = document.getElementById('player-weapon-label');
 const zoneBadge = document.getElementById('zone-badge');
 
+const potHpCountEl = document.getElementById('pot-hp-count');
+const potMpCountEl = document.getElementById('pot-mp-count');
+const slotAutoLoot = document.getElementById('slot-autoloot');
+
 const targetCard = document.getElementById('target-card');
 const targetNameEl = document.getElementById('target-name');
 const targetTagEl = document.getElementById('target-tag');
 const targetHpFill = document.getElementById('target-hp-fill');
 const targetHpText = document.getElementById('target-hp-text');
 
+const questListEl = document.getElementById('quest-list');
 const buffBar = document.getElementById('buff-bar');
 const toastContainer = document.getElementById('toast-container');
 
@@ -73,9 +77,11 @@ const invDef = document.getElementById('inv-def');
 const bsPanel = document.getElementById('blacksmith-panel');
 const bsGold = document.getElementById('bs-gold');
 const bsScrolls = document.getElementById('bs-scrolls');
+const bsEssence = document.getElementById('bs-essence');
 const bsItemList = document.getElementById('bs-item-list');
 const bsPreview = document.getElementById('bs-preview');
 const bsUpgradeBtn = document.getElementById('bs-upgrade-btn');
+const bsEvolveBtn = document.getElementById('bs-evolve-btn');
 const bsResultBanner = document.getElementById('bs-result-banner');
 const bsDropZone = document.getElementById('bs-drop-zone');
 
@@ -86,7 +92,7 @@ const shopGrid = document.getElementById('shop-grid');
 const shopSellZone = document.getElementById('shop-sell-zone');
 
 let selectedUpgradeUid = null;
-let currentShopType = null; // 'item_shop' | 'armor_shop'
+let currentShopType = null;
 
 function showToast(msg) {
   const el = document.createElement('div');
@@ -104,8 +110,14 @@ const inventory = new InventorySystem(() => {
   renderBlacksmithUI();
   renderShopUI();
 });
+const quests = new QuestSystem(() => renderQuestUI(), showToast);
 const lootSystem = new LootSystem(scene, camera, overlayEl, inventory, vfx, showToast);
-const enemies = new EnemyManager(scene, vfx, lootSystem, showToast);
+const enemies = new EnemyManager(scene, vfx, lootSystem, showToast, (kind) => {
+  if (kind === 'skeleton') quests.recordEvent('kill_skeleton');
+  else if (kind === 'metin') quests.recordEvent('kill_metin');
+  else if (kind === 'orc') quests.recordEvent('kill_orc');
+  else if (kind === 'boss_lord') quests.recordEvent('kill_boss');
+});
 const player = new Player(scene, world, inventory, vfx, showToast);
 const minimap = new Minimap(document.getElementById('minimap-canvas'));
 
@@ -133,14 +145,24 @@ function ensureEnemyHpBar(enemy) {
     el = document.createElement('div');
     el.className = `enemy-hp-float ${enemy.type}`;
     el.innerHTML = `<div class="mini-name"></div><div class="mini-track"><div class="mini-fill"></div></div>`;
-    el.querySelector('.mini-name').textContent = enemy.name;
+    const nameEl = el.querySelector('.mini-name');
+    nameEl.textContent = enemy.name;
+    if (enemy.type === 'metin') {
+      nameEl.style.color = enemy.tierSpec.minimapColor;
+    } else if (enemy.spec?.isBoss) {
+      nameEl.style.color = '#ff6b9d';
+    } else if (enemy.kind === 'orc') {
+      nameEl.style.color = '#9cf075';
+    } else if (enemy.kind === 'dark_knight') {
+      nameEl.style.color = '#d9a8ff';
+    }
     overlayEl.appendChild(el);
     enemyHpBars.set(enemy.uid, el);
   }
   return el;
 }
 
-// Raycaster & Hold-to-Move Mouse Controls
+// Mouse Hold-to-Move & Raycasting
 const raycaster = new THREE.Raycaster();
 const pointerNdc = new THREE.Vector2();
 let isHoldingMove = false;
@@ -168,19 +190,19 @@ canvas.addEventListener('mousedown', (event) => {
   pointerNdc.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointerNdc, camera);
 
-  // 1. Check Enemies
+  // 1. Enemies
   const enemyRoots = enemies.getAllEnemies().filter((e) => e.alive).map((e) => e.mesh);
   const enemyHits = raycaster.intersectObjects(enemyRoots, true);
   if (enemyHits.length > 0) {
     const enemy = enemyHits[0].object.userData.enemyRef;
     if (enemy && enemy.alive) {
       player.setTargetEnemy(enemy);
-      player.useSkill('basic', enemies);
+      player.useSkill('basic', enemies, false);
       return;
     }
   }
 
-  // 2. Check NPCs (Demirci, Item Saticisi, Zirh Saticisi)
+  // 2. NPCs
   const npcMeshes = [world.blacksmith.mesh, world.itemShop.mesh, world.armorShop.mesh];
   const npcHits = raycaster.intersectObjects(npcMeshes, true);
   if (npcHits.length > 0) {
@@ -191,7 +213,7 @@ canvas.addEventListener('mousedown', (event) => {
     }
   }
 
-  // 3. Check Loot Drops
+  // 3. Loot
   const lootRoots = lootSystem.items.filter((l) => !l.collected).map((l) => l.mesh);
   if (lootRoots.length > 0) {
     const lootHits = raycaster.intersectObjects(lootRoots, true);
@@ -204,7 +226,7 @@ canvas.addEventListener('mousedown', (event) => {
     }
   }
 
-  // 4. Ground Click & Hold-to-Move
+  // 4. Hold-to-Move on Ground
   isHoldingMove = true;
   updateGroundMoveFromClient(event.clientX, event.clientY, true);
 });
@@ -217,12 +239,9 @@ window.addEventListener('mousemove', (event) => {
 });
 
 window.addEventListener('mouseup', (event) => {
-  if (event.button === 0) {
-    isHoldingMove = false;
-  }
+  if (event.button === 0) isHoldingMove = false;
 });
 
-// Isometric Camera Zoom
 canvas.addEventListener(
   'wheel',
   (e) => {
@@ -232,13 +251,25 @@ canvas.addEventListener(
   { passive: false }
 );
 
+function usePotion(templateId) {
+  const res = inventory.useConsumableByTemplate(templateId, player);
+  if (!res.ok && res.reason) showToast(res.reason);
+}
+
+function toggleAutoLoot() {
+  const next = !lootSystem.autoLootEnabled;
+  lootSystem.setAutoLoot(next);
+  slotAutoLoot.classList.toggle('active-buff', next);
+  showToast(next ? 'Oto Kutu Toplama: AÇIK' : 'Oto Kutu Toplama: KAPALI');
+}
+
 // Keyboard Input
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space') {
     e.preventDefault();
     soundFX.ensureCtx();
     player.keys.add('Space');
-    player.useSkill('basic', enemies);
+    player.useSkill('basic', enemies, true);
     return;
   }
 
@@ -256,6 +287,20 @@ window.addEventListener('keydown', (e) => {
 
   if (e.code === 'KeyH') {
     player.toggleMount();
+    return;
+  }
+
+  if (e.code === 'KeyO') {
+    toggleAutoLoot();
+    return;
+  }
+
+  if (e.code === 'Digit4' || e.code === 'KeyQ') {
+    usePotion('hp_potion');
+    return;
+  }
+  if (e.code === 'Digit5' || e.code === 'KeyF') {
+    usePotion('mp_potion');
     return;
   }
 
@@ -308,12 +353,15 @@ window.addEventListener('resize', () => {
 document.querySelectorAll('.skill-slot[data-skill]').forEach((btn) => {
   btn.addEventListener('click', () => {
     soundFX.ensureCtx();
-    player.useSkill(btn.dataset.skill, enemies);
+    player.useSkill(btn.dataset.skill, enemies, btn.dataset.skill === 'basic');
   });
 });
 
+document.getElementById('slot-hp-pot').addEventListener('click', () => usePotion('hp_potion'));
+document.getElementById('slot-mp-pot').addEventListener('click', () => usePotion('mp_potion'));
 document.getElementById('btn-mount').addEventListener('click', () => player.toggleMount());
 document.getElementById('slot-mount').addEventListener('click', () => player.toggleMount());
+slotAutoLoot.addEventListener('click', toggleAutoLoot);
 document.getElementById('btn-inventory').addEventListener('click', toggleInventoryPanel);
 
 const btnSound = document.getElementById('btn-sound');
@@ -339,7 +387,6 @@ function toggleInventoryPanel() {
 }
 
 function openNpcPanel(type) {
-  // Always show Metin2 inventory beside NPC so user can drag & drop items directly!
   invPanel.classList.remove('hidden');
   renderInventoryUI();
 
@@ -361,7 +408,6 @@ function openNpcPanel(type) {
   shopPanel.classList.remove('hidden');
 }
 
-// Drag Payload Helper
 function parseDragData(e) {
   try {
     return JSON.parse(e.dataTransfer.getData('application/json'));
@@ -370,14 +416,44 @@ function parseDragData(e) {
   }
 }
 
+function renderQuestUI() {
+  const visible = quests.getVisibleQuests();
+  questListEl.innerHTML = '';
+  if (visible.length === 0) {
+    questListEl.innerHTML = '<div class="quest-item"><div class="quest-desc">Tüm görevler tamamlandı!</div></div>';
+    return;
+  }
+  for (const q of visible) {
+    const row = document.createElement('div');
+    row.className = 'quest-item';
+    row.innerHTML = `
+      <div class="quest-title-row">
+        <span>${q.title}</span>
+        <span>${q.progress}/${q.required}</span>
+      </div>
+      <div class="quest-desc">${q.desc}</div>
+    `;
+    if (q.completed && !q.claimed) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'quest-claim-btn';
+      btn.textContent = `Ödülü Al (+${q.rewards.gold} Altın)`;
+      btn.addEventListener('click', () => {
+        soundFX.playUpgradeSuccess();
+        quests.claimReward(q.id, inventory);
+      });
+      row.appendChild(btn);
+    }
+    questListEl.appendChild(row);
+  }
+}
+
 function renderInventoryUI() {
-  const stats = inventory.getTotalStats();
   invGold.textContent = `${inventory.gold}`;
   invScrolls.textContent = `${inventory.getScrollCount()}`;
   invAtk.textContent = `${player.getAttackPower()}`;
   invDef.textContent = `${player.getDefense()}`;
 
-  // Paperdoll Equipment Slots
   equipSlotsGrid.innerHTML = '';
   const wep = inventory.equipped.weapon;
   const is2H = wep && ITEM_TEMPLATES[wep.templateId]?.twoHanded;
@@ -392,11 +468,11 @@ function renderInventoryUI() {
       const tpl = ITEM_TEMPLATES[eqItem.templateId];
       const st = getItemStats(eqItem);
       slotEl.draggable = true;
-      slotEl.title = `${getItemDisplayName(eqItem)} (ATK +${st.atk}, DEF +${st.def}, HP +${st.hp}) - Çıkarmak için tıkla veya sürükle`;
+      slotEl.title = `${getItemDisplayName(eqItem)} (ATK +${st.atk}, DEF +${st.def}, HP +${st.hp})`;
       slotEl.innerHTML = `
         <span class="slot-lvl">${tpl.upgradeable ? `+${eqItem.level}` : ''}</span>
         <span class="slot-icon">${tpl.icon}</span>
-        <span class="slot-label">${tpl.name}</span>
+        <span class="slot-label ${tpl.mythic ? 'mythic-text' : tpl.rare ? 'rare-text' : ''}">${tpl.name}</span>
       `;
       slotEl.addEventListener('dragstart', (e) => {
         e.dataTransfer.setData(
@@ -434,16 +510,20 @@ function renderInventoryUI() {
     equipSlotsGrid.appendChild(slotEl);
   }
 
-  // 5x6 Bag Slots
   bagGrid.innerHTML = '';
   for (let i = 0; i < inventory.bagSize; i++) {
     const item = inventory.bag[i];
     const cell = document.createElement('div');
     let tierClass = '';
-    if (item && ITEM_TEMPLATES[item.templateId]?.upgradeable) {
-      if (item.level >= 9) tierClass = 'tier-9';
-      else if (item.level === 8) tierClass = 'tier-8';
-      else if (item.level >= 7) tierClass = 'tier-high';
+    if (item) {
+      const tpl = ITEM_TEMPLATES[item.templateId];
+      if (tpl?.mythic) tierClass = 'mythic-item';
+      else if (tpl?.rare) tierClass = 'rare-item';
+      if (tpl?.upgradeable) {
+        if (item.level >= 9) tierClass += ' tier-9';
+        else if (item.level === 8) tierClass += ' tier-8';
+        else if (item.level >= 7) tierClass += ' tier-high';
+      }
     }
     cell.className = `bag-slot ${item ? 'occupied' : ''} ${tierClass}`;
 
@@ -493,7 +573,7 @@ function renderInventoryUI() {
   }
 }
 
-// Blacksmith Drag & Drop + Upgrade UI
+// Blacksmith Drag & Drop + Upgrade + Evolution
 bsDropZone.addEventListener('dragover', (e) => {
   e.preventDefault();
   bsDropZone.classList.add('drag-over');
@@ -517,6 +597,7 @@ bsDropZone.addEventListener('drop', (e) => {
 function renderBlacksmithUI() {
   bsGold.textContent = `${inventory.gold}`;
   bsScrolls.textContent = `${inventory.getScrollCount()}`;
+  bsEssence.textContent = `${inventory.getEssenceCount()}`;
   bsItemList.innerHTML = '';
 
   const upgItems = inventory.getUpgradeableItems();
@@ -527,7 +608,7 @@ function renderBlacksmithUI() {
     row.type = 'button';
     row.className = `bs-sword-row ${it.uid === selectedUpgradeUid ? 'selected' : ''}`;
     row.innerHTML = `
-      <span>${tpl.icon} ${getItemDisplayName(it)}${entry.equipped ? ' (Kuşanılı)' : ''}</span>
+      <span class="${tpl.mythic ? 'mythic-text' : tpl.rare ? 'rare-text' : ''}">${tpl.icon} ${getItemDisplayName(it)}${entry.equipped ? ' (Kuşanılı)' : ''}</span>
       <span>+${it.level}</span>
     `;
     row.addEventListener('click', () => {
@@ -540,21 +621,41 @@ function renderBlacksmithUI() {
 
   const found = selectedUpgradeUid ? inventory.findItemByUid(selectedUpgradeUid) : null;
   const item = found?.item;
-  if (!item || !ITEM_TEMPLATES[item.templateId]?.upgradeable) {
+  const tpl = item ? ITEM_TEMPLATES[item.templateId] : null;
+  if (!item || !tpl?.upgradeable) {
     bsPreview.innerHTML = '<p class="bs-empty">Envanterden eşya sürükle veya soldan seç.</p>';
     bsUpgradeBtn.disabled = true;
+    bsEvolveBtn.classList.add('hidden');
     return;
   }
 
   if (item.level >= 9) {
-    bsPreview.innerHTML = `
-      <div class="bs-stat-row"><span>Seçili Eşya:</span><strong>${getItemDisplayName(item)}</strong></div>
-      <p class="bs-empty" style="color:#ffd54a;margin-top:8px;">Maksimum +9 seviyesine ulaştı!</p>
-    `;
-    bsUpgradeBtn.disabled = true;
+    const evoTpl = tpl.evolvesTo ? ITEM_TEMPLATES[tpl.evolvesTo] : null;
+    if (evoTpl) {
+      const canEvolve =
+        inventory.getEssenceCount() >= EVOLUTION_COST.essenceCost &&
+        inventory.gold >= EVOLUTION_COST.goldCost;
+      bsPreview.innerHTML = `
+        <div class="bs-stat-row"><span>Seçili Eşya:</span><strong>${getItemDisplayName(item)}</strong></div>
+        <div class="bs-stat-row"><span>Dönüşüm Hedefi:</span><strong class="mythic-text">+0 ${evoTpl.name}</strong></div>
+        <div class="bs-stat-row"><span>Gereken Öz:</span><strong class="rare-text">${EVOLUTION_COST.essenceCost}x Karanlık Öz (Var: ${inventory.getEssenceCount()})</strong></div>
+        <div class="bs-stat-row"><span>Gereken Altın:</span><strong class="gold-text">${EVOLUTION_COST.goldCost} Altın</strong></div>
+      `;
+      bsUpgradeBtn.disabled = true;
+      bsEvolveBtn.classList.remove('hidden');
+      bsEvolveBtn.disabled = !canEvolve;
+    } else {
+      bsPreview.innerHTML = `
+        <div class="bs-stat-row"><span>Seçili Eşya:</span><strong class="mythic-text">${getItemDisplayName(item)}</strong></div>
+        <p class="bs-empty" style="color:#ffd54a;margin-top:8px;">Maksimum +9 Epik seviyeye ulaştı!</p>
+      `;
+      bsUpgradeBtn.disabled = true;
+      bsEvolveBtn.classList.add('hidden');
+    }
     return;
   }
 
+  bsEvolveBtn.classList.add('hidden');
   const spec = getUpgradeSpec(item.level);
   const canAfford = inventory.getScrollCount() >= spec.scrollCost && inventory.gold >= spec.goldCost;
 
@@ -593,6 +694,7 @@ bsUpgradeBtn.addEventListener('click', () => {
     soundFX.playUpgradeSuccess();
     bsResultBanner.classList.add('success');
     bsResultBanner.textContent = `Başarılı! ${getItemDisplayName(res.item)} (+${res.newLevel}) oldu!`;
+    if (res.newLevel >= 4) quests.recordEvent('upgrade_4');
     if (res.newLevel >= 7) {
       showToast(`Harika! ${getItemDisplayName(res.item)} parlamaya başladı!`);
     }
@@ -604,7 +706,22 @@ bsUpgradeBtn.addEventListener('click', () => {
   renderBlacksmithUI();
 });
 
-// Shop Drag-to-Sell & Buy UI
+bsEvolveBtn.addEventListener('click', () => {
+  if (!selectedUpgradeUid) return;
+  const res = inventory.evolveItem(selectedUpgradeUid);
+  if (!res.ok) {
+    showToast(res.reason);
+    return;
+  }
+  soundFX.playUpgradeSuccess();
+  bsResultBanner.classList.remove('hidden', 'success', 'fail');
+  bsResultBanner.classList.add('success');
+  bsResultBanner.textContent = `EPİK DÖNÜŞÜM! ${res.oldName} → ${res.newName}!`;
+  showToast(`Tebrikler! ${res.newName} elde edildi!`);
+  renderBlacksmithUI();
+});
+
+// Shop Drag-to-Sell & Buy
 shopSellZone.addEventListener('dragover', (e) => {
   e.preventDefault();
   shopSellZone.classList.add('drag-over');
@@ -646,8 +763,8 @@ function renderShopUI() {
     const card = document.createElement('div');
     card.className = 'shop-card';
     card.innerHTML = `
-      <div class="shop-card-top"><span>${tpl.icon}</span><span>${tpl.upgradeable ? `+0 ${tpl.name}` : tpl.name}</span></div>
-      <div class="shop-card-stats">${statsParts.join(' · ') || 'Yükseltme Malzemesi'}</div>
+      <div class="shop-card-top ${tpl.rare ? 'rare-text' : ''}"><span>${tpl.icon}</span><span>${tpl.upgradeable ? `+0 ${tpl.name}` : tpl.name}</span></div>
+      <div class="shop-card-stats">${statsParts.join(' · ') || 'Yükseltme / Dönüşüm Malzemesi'}</div>
       <button class="shop-buy-btn" type="button">Satın Al (${tpl.buyPrice} Altın)</button>
     `;
     card.querySelector('.shop-buy-btn').addEventListener('click', () => {
@@ -663,19 +780,21 @@ function renderShopUI() {
   }
 }
 
-// HUD Synchronization
+// HUD Sync
 const projVec = new THREE.Vector3();
 
 function projectNpcLabel(el, npcObj) {
   const w = window.innerWidth;
   const h = window.innerHeight;
   projVec.set(npcObj.x, 2.35, npcObj.z).project(camera);
-  if (projVec.z < 1) {
-    el.style.display = 'block';
-    el.style.left = `${(projVec.x * 0.5 + 0.5) * w}px`;
-    el.style.top = `${(-projVec.y * 0.5 + 0.5) * h}px`;
-  } else {
+  const px = (projVec.x * 0.5 + 0.5) * w;
+  const py = (-projVec.y * 0.5 + 0.5) * h;
+  if (projVec.z >= 1 || px < -50 || px > w + 50 || py < -30 || py > h + 30) {
     el.style.display = 'none';
+  } else {
+    el.style.display = 'block';
+    el.style.left = `${px}px`;
+    el.style.top = `${py}px`;
   }
 }
 
@@ -695,8 +814,17 @@ function updateHUD() {
   statGold.textContent = `${inventory.gold}`;
   statScrolls.textContent = `${inventory.getScrollCount()}`;
 
+  potHpCountEl.textContent = `${inventory.getItemCount('hp_potion')}`;
+  potMpCountEl.textContent = `${inventory.getItemCount('mp_potion')}`;
+
   const inSafe = isInsideSafeZone(player.x, player.z);
-  zoneBadge.textContent = inSafe ? 'Güvenli Şehir' : 'Farm Alanı (Tehlikeli)';
+  zoneBadge.textContent = inSafe
+    ? 'Güvenli Şehir'
+    : player.x >= 62
+      ? 'Karanlık Zirve (Lv.50+ BOSS)'
+      : player.x >= 32
+        ? 'Orta Vadi (Lv.28-30)'
+        : 'Yakın Farm (Lv.8-10)';
   zoneBadge.className = `zone-badge ${inSafe ? 'safe' : 'farm'}`;
 
   document.getElementById('slot-mount').classList.toggle('active-buff', player.mounted);
@@ -705,7 +833,7 @@ function updateHUD() {
     const t = player.targetEnemy;
     targetCard.classList.remove('hidden');
     targetNameEl.textContent = t.name;
-    targetTagEl.textContent = t.type === 'metin' ? 'Metin Taşı' : t.stunTimer > 0 ? 'SERSEMLEMİŞ' : 'Canavar';
+    targetTagEl.textContent = t.type === 'metin' ? 'Metin Taşı' : t.stunTimer > 0 ? 'SERSEMLEMİŞ' : t.spec?.isBoss ? 'BOSS' : 'Canavar';
     targetHpFill.style.width = `${(t.hp / t.maxHp) * 100}%`;
     targetHpText.textContent = `${Math.ceil(t.hp)} / ${t.maxHp}`;
   } else {
@@ -732,6 +860,9 @@ function updateHUD() {
   if (player.mounted) {
     buffs.push(`<div class="buff-pill">🐎 At Üstünde (+%48 Hız, +%12 ATK)</div>`);
   }
+  if (lootSystem.autoLootEnabled) {
+    buffs.push(`<div class="buff-pill">🧲 Oto Topla Aktif</div>`);
+  }
   buffBar.innerHTML = buffs.join('');
 
   projectNpcLabel(bsLabelEl, world.blacksmith);
@@ -745,7 +876,7 @@ function updateHUD() {
     if (!e.alive) continue;
     activeUids.add(e.uid);
     const bar = ensureEnemyHpBar(e);
-    const height = e.type === 'metin' ? 3.2 : 2.15;
+    const height = e.type === 'metin' ? 3.3 : e.spec?.isBoss ? 3.5 : 2.15;
     projVec.set(e.x, height, e.z).project(camera);
     const px = (projVec.x * 0.5 + 0.5) * w;
     const py = (-projVec.y * 0.5 + 0.5) * h;
@@ -767,9 +898,9 @@ function updateHUD() {
 }
 
 renderInventoryUI();
-showToast('Yeni özellikler hazır! Space: Düz Vuruş, H: At, Sol Tık Basılı Tut: Yürü');
+renderQuestUI();
+showToast('Genişletilmiş Dünya, Görevler, Oto Topla, Potlar ve Epik Dönüşüm hazır!');
 
-// Main Loop
 let lastTime = performance.now();
 let currentZoom = cameraZoom;
 
@@ -788,7 +919,7 @@ function animate(now) {
     onOpenNpc: openNpcPanel,
   });
   enemies.update(dt, time, player);
-  lootSystem.update(dt, time);
+  lootSystem.update(dt, time, player);
   vfx.update(dt);
 
   currentZoom = THREE.MathUtils.lerp(currentZoom, cameraZoom, 0.14);
