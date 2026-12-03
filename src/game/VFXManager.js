@@ -89,6 +89,35 @@ export class VFXManager {
     });
   }
 
+  spawnMountedSlash(x, z, yaw) {
+    // Wider golden horseback cleave arc + ground trample shockwave
+    const arc = new THREE.Mesh(
+      new THREE.RingGeometry(1.2, 2.55, 28, 1, -Math.PI * 0.62, Math.PI * 1.24),
+      new THREE.MeshBasicMaterial({
+        color: 0xffc845,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+      })
+    );
+    arc.rotation.x = -Math.PI / 2;
+    arc.rotation.z = yaw - Math.PI / 2;
+    arc.position.set(x, 1.35, z);
+    this.scene.add(arc);
+
+    this.effects.push({
+      mesh: arc,
+      age: 0,
+      duration: 0.26,
+      onUpdate: (t, eff) => {
+        const s = 0.8 + t * 0.45;
+        eff.mesh.scale.set(s, s, 1);
+        eff.mesh.material.opacity = (1 - t) * 0.9;
+      },
+    });
+    this.spawnShockwave(x, z, 0xffaa2b, 1.75);
+  }
+
   spawnWhirlwind(x, z, radius = 3.5, isAura = false) {
     const color = isAura ? 0x00f0ff : 0xffcc4d;
     const ring = new THREE.Mesh(
@@ -162,6 +191,63 @@ export class VFXManager {
         const s = 0.6 + t * maxScale;
         eff.mesh.scale.set(s, s, 1);
         eff.mesh.material.opacity = (1 - t) * 0.85;
+      },
+    });
+  }
+
+  // Drakensang Warrior Earthshatter: erupting ground explosions + rock/fire spikes
+  spawnEarthshatter(x, z, radius = 4.5) {
+    this.spawnShockwave(x, z, 0xff7b29, radius * 1.1);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const dist = 1.4 + (i % 2) * 1.4;
+      const ex = x + Math.cos(a) * dist;
+      const ez = z + Math.sin(a) * dist;
+      const spike = new THREE.Mesh(
+        new THREE.ConeGeometry(0.45, 2.0, 5),
+        new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xff922b : 0xff4d00, transparent: true, opacity: 0.92 })
+      );
+      spike.position.set(ex, 0.2, ez);
+      this.scene.add(spike);
+      this.effects.push({
+        mesh: spike,
+        age: 0,
+        duration: 0.48,
+        onUpdate: (t, eff) => {
+          eff.mesh.position.y = 0.2 + Math.sin(t * Math.PI) * 1.1;
+          eff.mesh.scale.set(1, 0.6 + Math.sin(t * Math.PI) * 0.8, 1);
+          eff.mesh.material.opacity = (1 - t) * 0.92;
+        },
+      });
+    }
+  }
+
+  spawnDragonRoar(x, z, radius = 5.0) {
+    this.spawnShockwave(x, z, 0xff2b4e, radius * 1.2);
+    this.spawnShockwave(x, z, 0xffd43b, radius * 0.85);
+  }
+
+  spawnLevelUp(x, z) {
+    this.spawnShockwave(x, z, 0xffd43b, 3.8);
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.85, 0.85, 6.5, 16, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xffe066,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.65,
+      })
+    );
+    beam.position.set(x, 3.2, z);
+    this.scene.add(beam);
+    this.effects.push({
+      mesh: beam,
+      age: 0,
+      duration: 0.85,
+      onUpdate: (t, eff) => {
+        eff.mesh.rotation.y += 0.12;
+        eff.mesh.scale.set(1 + t * 0.4, 1, 1 + t * 0.4);
+        eff.mesh.material.opacity = (1 - t) * 0.65;
       },
     });
   }

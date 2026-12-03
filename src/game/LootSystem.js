@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   ITEM_TEMPLATES,
   METIN_LOW_ARMOR_DROPS,
+  MYTHIC_BOSS_DROPS,
   PLAYER_CONFIG,
   RARE_GEAR_DROPS,
 } from './constants.js';
@@ -28,7 +29,7 @@ export class LootSystem {
     this.autoLootEnabled = enabled;
   }
 
-  spawnLoot(type, x, z, amount = 1, templateId = null) {
+  spawnLoot(type, x, z, amount = 1, templateId = null, dungeonId = null) {
     const jitterX = x + (Math.random() - 0.5) * 1.8;
     const jitterZ = z + (Math.random() - 0.5) * 1.8;
     const tpl = templateId ? ITEM_TEMPLATES[templateId] : null;
@@ -58,6 +59,7 @@ export class LootSystem {
       type,
       templateId,
       amount,
+      dungeonId,
       x: jitterX,
       z: jitterZ,
       mesh,
@@ -83,36 +85,49 @@ export class LootSystem {
 
   dropFromMetin(metin) {
     const spec = metin.tierSpec;
-    this.spawnLoot('sword', metin.x, metin.z, 1, 'war_sword');
-    const armorId = METIN_LOW_ARMOR_DROPS[Math.floor(Math.random() * METIN_LOW_ARMOR_DROPS.length)];
-    this.spawnLoot('armor', metin.x, metin.z, 1, armorId);
-
     const gold = spec.goldMin + Math.floor(Math.random() * (spec.goldMax - spec.goldMin + 1));
-    this.spawnLoot('gold', metin.x, metin.z, gold);
+    this.spawnLoot('gold', metin.x, metin.z, gold, null, metin.dungeonId);
+
+    // Balanced gear drop chance so items stay valuable
+    if (Math.random() <= spec.gearDropChance) {
+      if (Math.random() < 0.42) {
+        this.spawnLoot('sword', metin.x, metin.z, 1, 'war_sword', metin.dungeonId);
+      } else {
+        const armorId = METIN_LOW_ARMOR_DROPS[Math.floor(Math.random() * METIN_LOW_ARMOR_DROPS.length)];
+        this.spawnLoot('armor', metin.x, metin.z, 1, armorId, metin.dungeonId);
+      }
+    }
 
     if (Math.random() <= spec.rareChance) {
       const rareId = RARE_GEAR_DROPS[Math.floor(Math.random() * RARE_GEAR_DROPS.length)];
-      this.spawnLoot('rare', metin.x, metin.z, 1, rareId);
+      this.spawnLoot('rare', metin.x, metin.z, 1, rareId, metin.dungeonId);
     }
     if (Math.random() <= spec.essenceChance) {
-      this.spawnLoot('essence', metin.x, metin.z, 1, 'dark_essence');
+      this.spawnLoot('essence', metin.x, metin.z, 1, 'dark_essence', metin.dungeonId);
     }
   }
 
   dropFromMonster(monster) {
     const spec = monster.spec;
     const gold = spec.goldMin + Math.floor(Math.random() * (spec.goldMax - spec.goldMin + 1));
-    this.spawnLoot('gold', monster.x, monster.z, gold);
+    this.spawnLoot('gold', monster.x, monster.z, gold, null, monster.dungeonId);
 
     if (Math.random() <= spec.scrollDropChance) {
-      this.spawnLoot('scroll', monster.x, monster.z, 1, 'upgrade_scroll');
+      this.spawnLoot('scroll', monster.x, monster.z, 1, 'upgrade_scroll', monster.dungeonId);
     }
     if (Math.random() <= spec.rareChance) {
       const rareId = RARE_GEAR_DROPS[Math.floor(Math.random() * RARE_GEAR_DROPS.length)];
-      this.spawnLoot('rare', monster.x, monster.z, 1, rareId);
+      this.spawnLoot('rare', monster.x, monster.z, 1, rareId, monster.dungeonId);
+    }
+    if (spec.isDungeonBoss) {
+      // Dungeon bosses always drop an awesome Rare or Mythic item!
+      const pool = spec.isFinalBoss ? MYTHIC_BOSS_DROPS : RARE_GEAR_DROPS;
+      const dropId = pool[Math.floor(Math.random() * pool.length)];
+      this.spawnLoot('rare', monster.x, monster.z, 1, dropId, monster.dungeonId);
+      this.onToast(`${monster.name} yenildi! Efsanevi ganimet düştü!`);
     }
     if (Math.random() <= spec.essenceChance) {
-      this.spawnLoot('essence', monster.x, monster.z, 1, 'dark_essence');
+      this.spawnLoot('essence', monster.x, monster.z, 1, 'dark_essence', monster.dungeonId);
     }
   }
 
@@ -140,10 +155,10 @@ export class LootSystem {
     return true;
   }
 
-  collectNearby(playerX, playerZ, maxRange = PLAYER_CONFIG.pickupRange) {
+  collectNearby(playerX, playerZ, maxRange = PLAYER_CONFIG.pickupRange, dungeonId = null) {
     let picked = 0;
     for (const item of this.items) {
-      if (item.collected) continue;
+      if (item.collected || item.dungeonId !== dungeonId) continue;
       const dist = Math.hypot(item.x - playerX, item.z - playerZ);
       if (dist <= maxRange) {
         if (this.collectItem(item)) picked++;
@@ -158,14 +173,18 @@ export class LootSystem {
   }
 
   update(dt, time, player) {
-    if (this.autoLootEnabled && player) {
-      this.collectNearby(player.x, player.z, PLAYER_CONFIG.autoPickupRange);
+    if (this.autoLootEnabled && player && !player.dead) {
+      this.collectNearby(player.x, player.z, PLAYER_CONFIG.autoPickupRange, player.currentDungeonId);
     }
     this.cleanup();
     const w = window.innerWidth;
     const h = window.innerHeight;
 
     for (const item of this.items) {
+      if (player && item.dungeonId !== player.currentDungeonId) {
+        item.el.style.display = 'none';
+        continue;
+      }
       item.age += dt;
       item.mesh.rotation.y = time * 1.8;
       item.mesh.position.y = Math.sin(time * 3.5 + item.x) * 0.06;

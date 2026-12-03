@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Metin &amp; Drakensang — İzometrik Aksiyon RPG MVP</title>
+  <title>Metin &amp; Drakensang — İzometrik Aksiyon RPG</title>
   <link rel="stylesheet" href="/src/styles.css" />
 </head>
 <body>
@@ -15,11 +15,11 @@
 
     <!-- HUD Layer -->
     <div id="hud">
-      <!-- Top-Left: Player Status & Target Bar -->
+      <!-- Top-Left: Player Status, Target & Quests -->
       <div class="top-left-hud">
         <div class="player-card panel">
           <div class="player-header">
-            <span class="class-badge">SAVAŞÇI</span>
+            <span class="class-badge">SAVAŞÇI · <strong id="player-level-badge">Lv.1</strong></span>
             <span id="player-weapon-label" class="weapon-badge">+0 Savaş Kılıcı</span>
           </div>
           <div class="bar-row">
@@ -36,9 +36,16 @@
               <span id="mp-text" class="bar-text">120 / 120</span>
             </div>
           </div>
+          <div class="bar-row">
+            <span class="bar-label">XP</span>
+            <div class="bar-track xp-track">
+              <div id="xp-fill" class="bar-fill xp-fill"></div>
+              <span id="xp-text" class="bar-text">0 / 90</span>
+            </div>
+          </div>
           <div class="player-stats-line">
-            <span>Saldırı: <strong id="stat-atk">28</strong></span>
-            <span>Defans: <strong id="stat-def">2</strong></span>
+            <span>ATK: <strong id="stat-atk">32</strong></span>
+            <span>DEF: <strong id="stat-def">2</strong></span>
             <span>Altın: <strong id="stat-gold" class="gold-text">60</strong></span>
             <span>Kağıt: <strong id="stat-scrolls" class="scroll-text">0</strong></span>
           </div>
@@ -68,73 +75,32 @@
       <div class="top-right-hud">
         <div class="minimap-panel panel">
           <div class="minimap-title">Mini Harita</div>
-          <canvas id="minimap-canvas" width="176" height="148"></canvas>
+          <canvas id="minimap-canvas" width="188" height="148"></canvas>
           <div class="minimap-legend">
             <span><i class="dot green"></i>Sen</span>
-            <span><i class="dot blue"></i>Demirci</span>
-            <span><i class="dot red"></i>Metin</span>
-            <span><i class="dot orange"></i>İskelet</span>
+            <span><i class="dot blue"></i>Şehir</span>
+            <span><i class="dot purple"></i>Zindan</span>
+            <span><i class="dot red"></i>Metin/Boss</span>
           </div>
         </div>
         <div class="quick-buttons">
-          <button id="btn-mount" class="hud-btn" type="button" title="Ata Bin / İn (H)">
-            🐎 At <kbd>H</kbd>
-          </button>
-          <button id="btn-inventory" class="hud-btn" type="button" title="Envanter (I)">
-            🎒 Envanter <kbd>I</kbd>
-          </button>
-          <button id="btn-sound" class="hud-btn" type="button" title="Sesi Aç/Kapat">
-            Ses: Açık
-          </button>
+          <button id="btn-town" class="hud-btn" type="button" title="Güvenli Şehre Işınlan (T)">🏰 Town <kbd>T</kbd></button>
+          <button id="btn-mount" class="hud-btn" type="button" title="Ata Bin / İn (H)">🐎 At <kbd>H</kbd></button>
+          <button id="btn-inventory" class="hud-btn" type="button" title="Envanter (I)">🎒 Envanter <kbd>I</kbd></button>
+          <button id="btn-sound" class="hud-btn" type="button" title="Sesi Aç/Kapat">Ses: Açık</button>
+          <button id="btn-reset-save" class="hud-btn danger-btn" type="button" title="Kayıtlı Oyunu Sıfırla">Sıfırla</button>
         </div>
       </div>
 
       <!-- Toast Notifications -->
       <div id="toast-container"></div>
 
-      <!-- Bottom-Center: Warrior Skill Bar -->
+      <!-- Bottom-Center: Reorderable Skill & Potion Bar -->
       <div class="skill-bar-wrap">
         <div id="buff-bar" class="buff-bar"></div>
         <div class="skill-bar panel">
-          <button class="skill-slot" data-skill="basic" type="button" title="Düz Vuruş (Space / Sol Tık)">
-            <span class="skill-key">SPACE</span>
-            <span class="skill-icon">⚔️</span>
-            <span class="skill-name">Düz Vuruş</span>
-            <span class="skill-cd hidden"></span>
-          </button>
-          <button class="skill-slot" data-skill="aura" type="button" title="Hava Kılıcı: 15sn %40 Saldırı Gücü (1)">
-            <span class="skill-key">1</span>
-            <span class="skill-icon aura-icon">💠</span>
-            <span class="skill-name">Hava Kılıcı</span>
-            <span class="skill-cost">20 MP</span>
-            <span class="skill-cd hidden"></span>
-          </button>
-          <button class="skill-slot" data-skill="whirl" type="button" title="Kılıç Çevirme: 3.5m AoE Hasar (2)">
-            <span class="skill-key">2</span>
-            <span class="skill-icon whirl-icon">🌀</span>
-            <span class="skill-name">Kılıç Çevirme</span>
-            <span class="skill-cost">25 MP</span>
-            <span class="skill-cd hidden"></span>
-          </button>
-          <button class="skill-slot" data-skill="dash" type="button" title="Hamle: Hedefe Atıl ve 1.5sn Sersemlet (3)">
-            <span class="skill-key">3</span>
-            <span class="skill-icon dash-icon">⚡</span>
-            <span class="skill-name">Hamle</span>
-            <span class="skill-cost">20 MP</span>
-            <span class="skill-cd hidden"></span>
-          </button>
-          <button id="slot-hp-pot" class="skill-slot" type="button" title="Kırmızı İksir Kullan (4 / Q)">
-            <span class="skill-key">4</span>
-            <span class="skill-icon">🧪</span>
-            <span class="skill-name">Can Potu</span>
-            <span id="pot-hp-count" class="skill-cost">2</span>
-          </button>
-          <button id="slot-mp-pot" class="skill-slot" type="button" title="Mavi İksir Kullan (5 / F)">
-            <span class="skill-key">5</span>
-            <span class="skill-icon">⚗️</span>
-            <span class="skill-name">Mana Potu</span>
-            <span id="pot-mp-count" class="skill-cost">2</span>
-          </button>
+          <div id="dynamic-skills" class="dynamic-skills"></div>
+          <div class="skill-divider"></div>
           <button id="slot-mount" class="skill-slot" type="button" title="At'a Bin / İn (H)">
             <span class="skill-key">H</span>
             <span class="skill-icon">🐎</span>
@@ -145,46 +111,61 @@
             <span class="skill-icon">🧲</span>
             <span class="skill-name">Oto Topla</span>
           </button>
+          <button id="slot-town" class="skill-slot" type="button" title="Güvenli Şehre Işınlan (T)">
+            <span class="skill-key">T</span>
+            <span class="skill-icon">🏰</span>
+            <span class="skill-name">Town</span>
+          </button>
         </div>
         <div class="controls-hint">
-          <span><kbd>Sol Tık Basılı Tut</kbd> / <kbd>WASD</kbd> Yürü</span>
+          <span><kbd>Sol Tık Basılı Tut</kbd>/<kbd>WASD</kbd> Yürü</span>
           <span><kbd>Space</kbd> Toplu Vuruş</span>
-          <span><kbd>4</kbd>/<kbd>5</kbd> Pot</span>
-          <span><kbd>O</kbd> Oto Topla</span>
-          <span><kbd>H</kbd> At</span>
+          <span><kbd>1-7</kbd> Skiller &amp; Potlar (Sürükle Sırala)</span>
+          <span><kbd>T</kbd> Town</span>
           <span><kbd>I</kbd> Envanter</span>
         </div>
       </div>
 
-      <!-- Docked Metin2-Style Inventory Panel (Right Side, Drag & Drop Enabled) -->
+      <!-- Draggable Knight Online / Metin2 Inventory Panel -->
       <div id="inventory-panel" class="docked-window inv-dock panel hidden" role="dialog" aria-labelledby="inv-title">
-        <div class="modal-header">
-          <h2 id="inv-title">Envanter (Metin2)</h2>
+        <div class="modal-header drag-handle">
+          <h2 id="inv-title">Envanter &amp; Ekipman</h2>
           <button class="close-btn" data-close="inventory-panel" type="button">&times;</button>
         </div>
 
-        <!-- Equipment Paperdoll -->
-        <div class="paperdoll-section">
-          <div class="paperdoll-grid" id="equip-slots-grid"></div>
+        <!-- Knight Online Style Character Preview + Paperdoll -->
+        <div class="paperdoll-ko-layout">
+          <div class="char-preview-box">
+            <canvas id="char-preview-canvas" width="128" height="176"></canvas>
+            <div class="char-preview-lvl" id="preview-lvl-tag">Lv.1</div>
+          </div>
+          <div id="equip-slots-grid" class="paperdoll-fixed"></div>
         </div>
 
-        <!-- Currency & Stats Bar -->
         <div class="inv-summary">
           <span>Altın: <strong id="inv-gold" class="gold-text">60</strong></span>
           <span>Kağıt: <strong id="inv-scrolls" class="scroll-text">0</strong></span>
-          <span>ATK: <strong id="inv-atk">28</strong></span>
+          <span>ATK: <strong id="inv-atk">32</strong></span>
           <span>DEF: <strong id="inv-def">2</strong></span>
         </div>
 
-        <!-- 5x6 Metin2 Bag Grid -->
+        <!-- 5 Inventory Bag Tabs -->
+        <div id="inv-tabs" class="inv-tabs">
+          <button type="button" class="inv-tab active" data-tab="0">I</button>
+          <button type="button" class="inv-tab" data-tab="1">II</button>
+          <button type="button" class="inv-tab" data-tab="2">III</button>
+          <button type="button" class="inv-tab" data-tab="3">IV</button>
+          <button type="button" class="inv-tab" data-tab="4">V</button>
+        </div>
+
         <div id="bag-grid" class="bag-grid"></div>
-        <p class="modal-sub">Tıkla: Kuşan / Kullan · Sürükle: Taşı, Demirciye veya Satıcıya Bırak</p>
+        <p class="modal-sub">Başlıktan sürükleyip pencereyi taşı · Eşyayı sürükle veya tıkla</p>
       </div>
 
-      <!-- Docked Blacksmith Panel -->
+      <!-- Draggable Blacksmith Panel -->
       <div id="blacksmith-panel" class="docked-window npc-dock panel hidden" role="dialog" aria-labelledby="bs-title">
-        <div class="modal-header">
-          <h2 id="bs-title">Demirci — Eşya Yükseltme</h2>
+        <div class="modal-header drag-handle">
+          <h2 id="bs-title">Demirci — Yükseltme &amp; Dönüşüm</h2>
           <button class="close-btn" data-close="blacksmith-panel" type="button">&times;</button>
         </div>
         <div class="bs-currencies">
@@ -205,12 +186,8 @@
               <p class="bs-empty">Yükseltmek için eşya seç veya sürükle.</p>
             </div>
             <div id="bs-result-banner" class="bs-result-banner hidden"></div>
-            <button id="bs-upgrade-btn" class="upgrade-btn" type="button" disabled>
-              Yükselt (+Bas)
-            </button>
-            <button id="bs-evolve-btn" class="evolve-btn hidden" type="button">
-              ✨ Epik Dönüşüm (+9 → Yeni +0)
-            </button>
+            <button id="bs-upgrade-btn" class="upgrade-btn" type="button" disabled>Yükselt (+Bas)</button>
+            <button id="bs-evolve-btn" class="evolve-btn hidden" type="button">✨ Epik Dönüşüm (+9 → Yeni +0)</button>
             <p class="bs-rule-note">
               Basma: +0→+3 (%100) · +4→+6 (%70) · +7→+9 (%40)<br />
               Dönüşüm: +9 Eşya + 2x Karanlık Öz + 150 Altın
@@ -219,9 +196,9 @@
         </div>
       </div>
 
-      <!-- Docked Shop Panel (Item Saticisi & Zirh Saticisi) -->
+      <!-- Draggable Shop Panel with Bulk Sell Box -->
       <div id="shop-panel" class="docked-window npc-dock panel hidden" role="dialog" aria-labelledby="shop-title">
-        <div class="modal-header">
+        <div class="modal-header drag-handle">
           <h2 id="shop-title">Satıcı</h2>
           <button class="close-btn" data-close="shop-panel" type="button">&times;</button>
         </div>
@@ -229,10 +206,46 @@
           <span>Mevcut Altın: <strong id="shop-gold" class="gold-text">60</strong></span>
         </div>
         <div id="shop-sell-zone" class="drop-zone sell-zone">
-          💰 Satmak istediğin eşyayı envanterden buraya sürükle!
+          💰 Tekli satış için eşyayı buraya sürükle!
+        </div>
+        <!-- Bulk Sell Box -->
+        <div class="bulk-sell-box">
+          <div class="bulk-sell-top">
+            <button id="btn-bulk-mode" class="hud-btn" type="button">📦 Toplu Satış Seçimi: Kapalı</button>
+            <button id="btn-bulk-auto-normal" class="hud-btn" type="button">Tüm +0 Normal Seç</button>
+          </div>
+          <div class="bulk-sell-bottom">
+            <span id="bulk-sell-summary">Seçili: 0 eşya (+0 Altın)</span>
+            <button id="btn-bulk-sell-exec" class="upgrade-btn" type="button" disabled>Hepsini Sat</button>
+          </div>
         </div>
         <div id="shop-grid" class="shop-grid"></div>
       </div>
+
+      <!-- Dungeon Selector Modal -->
+      <div id="dungeon-modal" class="docked-window npc-dock panel hidden" role="dialog" aria-labelledby="dg-title">
+        <div class="modal-header drag-handle">
+          <h2 id="dg-title">🌀 Zindan Kapısı — Bölge Seç</h2>
+          <button class="close-btn" data-close="dungeon-modal" type="button">&times;</button>
+        </div>
+        <p class="modal-sub" style="text-align:left;">Seviyenin yettiği zindana gir, koridoru temizle ve Boss’u kesip nadir ganimetleri topla!</p>
+        <div id="dungeon-list" class="dungeon-list"></div>
+      </div>
+
+      <!-- Metin2-Style Death Modal -->
+      <div id="death-modal" class="death-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="death-box panel">
+          <h2 class="death-title">💀 ÖLDÜN!</h2>
+          <p id="death-countdown" class="death-timer">Yeniden doğmak için bekle: 4.0s</p>
+          <div class="death-actions">
+            <button id="btn-revive-here" class="upgrade-btn" type="button" disabled>📍 Yerinde Doğ</button>
+            <button id="btn-revive-town" class="evolve-btn" type="button" disabled>🏰 Şehirde Doğ</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Drakensang-Style Comparison Hover Tooltip -->
+      <div id="item-tooltip" class="item-tooltip hidden"></div>
     </div>
   </div>
 

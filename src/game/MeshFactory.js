@@ -187,6 +187,48 @@ export const MeshFactory = {
     swordLight.position.set(0, 0.1, 0.9);
     swordPivot.add(swordLight);
 
+    // Hava Kilici orbiting cyan aura sparks around the blade
+    const havaSparks = new THREE.Group();
+    const sparkMat = new THREE.MeshBasicMaterial({ color: 0x5cf4ff });
+    for (let i = 0; i < 4; i++) {
+      const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), sparkMat);
+      sp.position.set(0, 0, 0.55 + i * 0.25);
+      havaSparks.add(sp);
+    }
+    havaSparks.visible = false;
+    swordPivot.add(havaSparks);
+
+    // +7/+8/+9 Light Beams radiating around character
+    const lightBeams = new THREE.Group();
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xffd43b,
+      transparent: true,
+      opacity: 0.28,
+      side: THREE.DoubleSide,
+    });
+    for (let i = 0; i < 4; i++) {
+      const b = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 2.3), beamMat);
+      const a = (i / 4) * Math.PI;
+      b.position.y = 1.15;
+      b.rotation.y = a;
+      lightBeams.add(b);
+    }
+    lightBeams.visible = false;
+    riderGroup.add(lightBeams);
+
+    // Mythic +7/+8/+9 Crackling Electric / Lightning Arcs
+    const lightningGroup = new THREE.Group();
+    const boltMat = new THREE.MeshBasicMaterial({ color: 0x66f7ff });
+    for (let i = 0; i < 5; i++) {
+      const bolt = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.75, 0.035), boltMat);
+      const a = (i / 5) * Math.PI * 2;
+      bolt.position.set(Math.cos(a) * 0.72, 1.05, Math.sin(a) * 0.72);
+      bolt.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.45;
+      lightningGroup.add(bolt);
+    }
+    lightningGroup.visible = false;
+    riderGroup.add(lightningGroup);
+
     const horseGroup = this.createHorse();
     horseGroup.visible = false;
     root.add(horseGroup);
@@ -220,7 +262,44 @@ export const MeshFactory = {
       bladeMat,
       mythicSwordDecor,
       swordLight,
+      havaSparks,
+      lightBeams,
+      beamMat,
+      lightningGroup,
     };
+  },
+
+  createPortal(colorHex = 0x9b30ff) {
+    const root = new THREE.Group();
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(1.5, 0.16, 10, 32),
+      new THREE.MeshStandardMaterial({
+        color: colorHex,
+        emissive: colorHex,
+        emissiveIntensity: 1.5,
+        metalness: 0.7,
+      })
+    );
+    ring.position.y = 1.7;
+    root.add(ring);
+
+    const core = new THREE.Mesh(
+      new THREE.CircleGeometry(1.38, 24),
+      new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.45,
+        side: THREE.DoubleSide,
+      })
+    );
+    core.position.y = 1.7;
+    root.add(core);
+
+    const light = new THREE.PointLight(colorHex, 2.5, 12);
+    light.position.set(0, 2.0, 0);
+    root.add(light);
+
+    return { root, ring, core };
   },
 
   createHorse() {
@@ -444,20 +523,30 @@ export const MeshFactory = {
     let weaponColor = 0x7b5a4d;
     let ringColor = 0xff9f2e;
 
-    if (kind === 'orc') {
-      primaryColor = 0x4d7c41;
+    if (kind === 'wolf') {
+      primaryColor = 0x7c8591;
+      eyeColor = 0xffdd33;
+      weaponColor = 0xdadada;
+      ringColor = 0xffd43b;
+    } else if (kind === 'orc' || kind === 'boss_orc') {
+      primaryColor = kind === 'boss_orc' ? 0x2f5e24 : 0x4d7c41;
       eyeColor = 0xffe600;
       weaponColor = 0x5c3c22;
-      ringColor = 0x76d94c;
-    } else if (kind === 'dark_knight') {
-      primaryColor = 0x2f2847;
+      ringColor = kind === 'boss_orc' ? 0xff4d6d : 0x76d94c;
+    } else if (kind === 'ice_golem' || kind === 'boss_ice') {
+      primaryColor = kind === 'boss_ice' ? 0x1098ad : 0x74c0fc;
+      eyeColor = 0xe3fafc;
+      weaponColor = 0xa5f3fc;
+      ringColor = 0x3bc9db;
+    } else if (kind === 'dark_knight' || kind === 'dungeon_guard') {
+      primaryColor = kind === 'dungeon_guard' ? 0x3b1e2e : 0x2f2847;
       eyeColor = 0xd66bff;
       weaponColor = 0x7c8ca6;
-      ringColor = 0xc47dff;
-    } else if (kind === 'boss_lord') {
-      primaryColor = 0x45121e;
+      ringColor = kind === 'dungeon_guard' ? 0xff8787 : 0xc47dff;
+    } else if (kind === 'boss_lord' || kind === 'final_boss') {
+      primaryColor = kind === 'final_boss' ? 0x1d0b14 : 0x45121e;
       eyeColor = 0xff2b70;
-      weaponColor = 0xff8c2b;
+      weaponColor = kind === 'final_boss' ? 0xffd43b : 0xff8c2b;
       ringColor = 0xff2b70;
     }
 
@@ -488,7 +577,7 @@ export const MeshFactory = {
     skull.castShadow = true;
     visual.add(skull);
 
-    if (kind === 'boss_lord') {
+    if (kind === 'boss_lord' || kind === 'boss_orc' || kind === 'boss_ice' || kind === 'boss_skeleton' || kind === 'final_boss') {
       const hornMat = new THREE.MeshStandardMaterial({
         color: 0xffc845,
         emissive: 0x802000,

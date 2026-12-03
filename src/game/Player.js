@@ -1,33 +1,42 @@
 import * as THREE from 'three';
 import {
+  DUNGEONS,
   ITEM_TEMPLATES,
   MAP_BOUNDS,
   PLAYER_CONFIG,
   PLAYER_SPAWN,
   SAFE_ZONE,
   SKILLS,
+  getXpForNextLevel,
   isInsideSafeZone,
 } from './constants.js';
 import { MeshFactory } from './MeshFactory.js';
 import { soundFX } from './SoundFX.js';
 
 export class Player {
-  constructor(scene, world, inventory, vfx, onToast) {
+  constructor(scene, world, inventory, vfx, onToast, onLevelUp = null, onDeath = null) {
     this.scene = scene;
     this.world = world;
     this.inventory = inventory;
     this.vfx = vfx;
     this.onToast = onToast;
+    this.onLevelUp = onLevelUp;
+    this.onDeath = onDeath;
+
+    this.level = 1;
+    this.xp = 0;
+    this.currentDungeonId = null;
 
     this.x = PLAYER_SPAWN.x;
     this.z = PLAYER_SPAWN.z;
     this.yaw = Math.PI * 0.5;
 
-    this.hp = PLAYER_CONFIG.maxHp;
-    this.mp = PLAYER_CONFIG.maxMp;
+    this.hp = PLAYER_CONFIG.baseMaxHp;
+    this.mp = PLAYER_CONFIG.baseMaxMp;
+    this.dead = false;
+    this.invulnTimer = 0;
 
     this.mounted = false;
-
     this.moveDest = null;
     this.targetEnemy = null;
     this.pendingInteract = null;
@@ -37,7 +46,7 @@ export class Player {
     this.swingAnimTimer = 0;
     this.whirlAnimTimer = 0;
 
-    this.cooldowns = { aura: 0, whirl: 0, dash: 0 };
+    this.cooldowns = { aura: 0, whirl: 0, dash: 0, earthshatter: 0, dragonroar: 0 };
     this.auraTimer = 0;
     this.dashState = null;
 
@@ -58,6 +67,10 @@ export class Player {
     this.bladeMat = warrior.bladeMat;
     this.mythicSwordDecor = warrior.mythicSwordDecor;
     this.swordLight = warrior.swordLight;
+    this.havaSparks = warrior.havaSparks;
+    this.lightBeams = warrior.lightBeams;
+    this.beamMat = warrior.beamMat;
+    this.lightningGroup = warrior.lightningGroup;
 
     this.mesh.position.set(this.x, 0, this.z);
     this.mesh.rotation.y = this.yaw;
@@ -66,12 +79,58 @@ export class Player {
     this.updateGearVisuals(0);
   }
 
+  get inDungeon() {
+    return Boolean(this.currentDungeonId);
+  }
+
+  serialize() {
+    return {
+      level: this.level,
+      xp: this.xp,
+      hp: this.hp,
+      mp: this.mp,
+      x: this.x,
+      z: this.z,
+      mounted: this.mounted,
+      currentDungeonId: this.currentDungeonId,
+    };
+  }
+
+  deserialize(data) {
+    if (!data) return;
+    if (typeof data.level === 'number') this.level = Math.max(1, data.level);
+    if (typeof data.xp === 'number') this.xp = Math.max(0, data.xp);
+    if (typeof data.x === 'number') this.x = data.x;
+    if (typeof data.z === 'number') this.z = data.z;
+    this.currentDungeonId = data.currentDungeonId && DUNGEONS[data.currentDungeonId] ? data.currentDungeonId : null;
+    if (typeof data.hp === 'number') this.hp = Math.min(this.getMaxHp(), Math.max(1, data.hp));
+    if (typeof data.mp === 'number') this.mp = Math.min(this.getMaxMp(), Math.max(0, data.mp));
+    if (data.mounted) {
+      this.mounted = true;
+      this.horseGroup.visible = true;
+      this.riderGroup.position.y = 0.85;
+    }
+    this.mesh.position.set(this.x, 0, this.z);
+  }
+
   getMaxHp() {
-    return PLAYER_CONFIG.maxHp + this.inventory.getTotalStats().hp;
+    return (
+      PLAYER_CONFIG.baseMaxHp +
+      (this.level - 1) * PLAYER_CONFIG.hpPerLevel +
+      this.inventory.getTotalStats().hp
+    );
+  }
+
+  getMaxMp() {
+    return PLAYER_CONFIG.baseMaxMp + (this.level - 1) * PLAYER_CONFIG.mpPerLevel;
   }
 
   getDefense() {
-    return PLAYER_CONFIG.baseDefense + this.inventory.getTotalStats().def;
+    return (
+      PLAYER_CONFIG.baseDefense +
+      (this.level - 1) * PLAYER_CONFIG.defPerLevel +
+      this.inventory.getTotalStats().def
+    );
   }
 
   getMoveSpeed() {
@@ -80,13 +139,78 @@ export class Player {
   }
 
   getAttackPower() {
-    const base = PLAYER_CONFIG.baseAttack + this.inventory.getTotalStats().atk;
+    const base =
+      PLAYER_CONFIG.baseAttack +
+      (this.level - 1) * PLAYER_CONFIG.atkPerLevel +
+      this.inventory.getTotalStats().atk;
     const mountedBonus = this.mounted ? 1.12 : 1.0;
     const auraBonus = this.auraTimer > 0 ? SKILLS.aura.damageMultiplier : 1.0;
     return Math.round(base * mountedBonus * auraBonus);
   }
 
+  gainXp(amount) {
+    if (!amount || amount <= 0) return;
+    this.xp += amount;
+    this.vfx.spawnFloatingText(this.x, 2.5, this.z, `+${amount} XP`, 'info-text');
+
+    let leveled = false;
+    while (this.xp >= getXpForNextLevel(this.level)) {
+      this.xp -= getXpForNextLevel(this.level);
+      this.level += 1;
+      leveled = true;
+      this.hp = this.getMaxHp();
+      this.mp = this.getMaxMp();
+      soundFX.playLevelUp();
+      this.vfx.spawnLevelUp(this.x, this.z);
+      this.vfx.spawnFloatingText(this.x, 2.9, this.z, `LEVEL UP! Lv.${this.level}`, 'skill-hit');
+      this.onToast(`Tebrikler! Seviye ${this.level} oldun! (+32 HP, +5 ATK, +2 DEF)`);
+      if (this.onLevelUp) this.onLevelUp(this.level);
+    }
+    if (leveled) this.inventory.notify();
+  }
+
+  enterDungeon(dungeonId) {
+    const dg = DUNGEONS[dungeonId];
+    if (!dg) return false;
+    if (this.level < dg.reqLevel) {
+      this.onToast(`${dg.name} için Seviye ${dg.reqLevel} gerekir! (Sen: Lv.${this.level})`);
+      return false;
+    }
+    this.currentDungeonId = dg.id;
+    this.x = dg.spawnPos.x;
+    this.z = dg.spawnPos.z;
+    this.moveDest = null;
+    this.targetEnemy = null;
+    this.vfx.spawnShockwave(this.x, this.z, dg.accentColor, 3.0);
+    this.onToast(`${dg.name} zindanına girdin! Koridoru takip edip ${dg.bossName}’a ulaş!`);
+    return true;
+  }
+
+  exitDungeon() {
+    this.currentDungeonId = null;
+    this.x = PLAYER_SPAWN.x;
+    this.z = PLAYER_SPAWN.z;
+    this.moveDest = null;
+    this.targetEnemy = null;
+    this.vfx.spawnShockwave(this.x, this.z, 0x3bc9db, 2.6);
+    this.onToast('Güvenli Şehir’e döndün.');
+  }
+
+  townTeleport() {
+    if (this.dead) return;
+    this.currentDungeonId = null;
+    this.x = PLAYER_SPAWN.x;
+    this.z = PLAYER_SPAWN.z;
+    this.moveDest = null;
+    this.targetEnemy = null;
+    this.dashState = null;
+    soundFX.playAura();
+    this.vfx.spawnShockwave(this.x, this.z, 0x4ba3ff, 2.8);
+    this.onToast('🏰 Town Atıldı! Güvenli Şehir’e ışınlandın.');
+  }
+
   toggleMount() {
+    if (this.dead) return;
     this.mounted = !this.mounted;
     this.horseGroup.visible = this.mounted;
     this.riderGroup.position.y = this.mounted ? 0.85 : 0;
@@ -103,29 +227,56 @@ export class Player {
   }
 
   heal(hpAmount, mpAmount) {
+    if (this.dead) return;
     const maxHp = this.getMaxHp();
+    const maxMp = this.getMaxMp();
     if (hpAmount > 0) {
       this.hp = Math.min(maxHp, this.hp + hpAmount);
       this.vfx.spawnFloatingText(this.x, 2.1, this.z, `+${hpAmount} CAN`, 'info-text');
     }
     if (mpAmount > 0) {
-      this.mp = Math.min(PLAYER_CONFIG.maxMp, this.mp + mpAmount);
+      this.mp = Math.min(maxMp, this.mp + mpAmount);
       this.vfx.spawnFloatingText(this.x, 2.3, this.z, `+${mpAmount} MANA`, 'aura-hit');
     }
     soundFX.playPickup();
   }
 
+  reviveHere() {
+    this.dead = false;
+    this.mesh.rotation.z = 0;
+    this.hp = Math.round(this.getMaxHp() * 0.65);
+    this.mp = Math.round(this.getMaxMp() * 0.65);
+    this.invulnTimer = 2.5;
+    this.vfx.spawnShockwave(this.x, this.z, 0x55ff99, 2.5);
+    this.onToast('Yerinde dirildin! (2.5 sn koruma)');
+  }
+
+  reviveInTown() {
+    this.dead = false;
+    this.mesh.rotation.z = 0;
+    this.currentDungeonId = null;
+    this.hp = this.getMaxHp();
+    this.mp = this.getMaxMp();
+    this.x = PLAYER_SPAWN.x;
+    this.z = PLAYER_SPAWN.z;
+    this.moveDest = null;
+    this.targetEnemy = null;
+    this.dashState = null;
+    this.vfx.spawnShockwave(this.x, this.z, 0x4ba3ff, 2.8);
+    this.onToast('Güvenli Şehir’de yeniden doğdun!');
+  }
+
   setMoveDestination(x, z, showMarker = true) {
+    if (this.dead) return;
     this.moveDest = { x, z };
     this.targetEnemy = null;
     this.pendingInteract = null;
     this.pendingLoot = null;
-    if (showMarker) {
-      this.vfx.spawnClickMarker(x, z, 0x52f295);
-    }
+    if (showMarker) this.vfx.spawnClickMarker(x, z, 0x52f295);
   }
 
   setTargetEnemy(enemy) {
+    if (this.dead) return;
     this.targetEnemy = enemy;
     this.moveDest = null;
     this.pendingInteract = null;
@@ -134,6 +285,7 @@ export class Player {
   }
 
   interactNpc(npcType) {
+    if (this.dead) return;
     this.pendingInteract = npcType;
     this.targetEnemy = null;
     this.moveDest = null;
@@ -143,11 +295,16 @@ export class Player {
         ? this.world.itemShop
         : npcType === 'armor_shop'
           ? this.world.armorShop
-          : this.world.blacksmith;
-    this.vfx.spawnClickMarker(npc.x, npc.z, 0x4ba3ff);
+          : npcType === 'dungeon_menu'
+            ? (this.x > 100 ? this.world.dungeonPortal : this.world.dungeonNpc)
+            : npcType === 'dungeon_exit'
+              ? this.world.dungeonExitPortals[this.currentDungeonId]
+              : this.world.blacksmith;
+    if (npc) this.vfx.spawnClickMarker(npc.x, npc.z, 0x4ba3ff);
   }
 
   targetLoot(lootItem) {
+    if (this.dead) return;
     this.pendingLoot = lootItem;
     this.pendingInteract = null;
     this.targetEnemy = null;
@@ -155,34 +312,37 @@ export class Player {
   }
 
   useSkill(skillId, enemies, isSpaceCleave = false) {
+    if (this.dead) return;
+
     if (skillId === 'basic') {
       if (this.attackTimer > 0) return;
-
-      // Spacebar performs Metin2-style AoE cleave hitting ALL enemies in melee range!
       if (isSpaceCleave) {
         this.performSpaceCleave(enemies);
         return;
       }
-
       if (this.targetEnemy && this.targetEnemy.alive) {
         const range =
           this.targetEnemy.type === 'metin'
             ? PLAYER_CONFIG.metinAttackRange
             : PLAYER_CONFIG.attackRange;
-        const dist = Math.hypot(this.targetEnemy.x - this.x, this.targetEnemy.z - this.z);
-        if (dist <= range) {
+        if (Math.hypot(this.targetEnemy.x - this.x, this.targetEnemy.z - this.z) <= range) {
           this.performBasicAttack(this.targetEnemy);
           return;
         }
       }
-
-      const closest = enemies.findClosestInRange(this.x, this.z, PLAYER_CONFIG.cleaveRadius);
+      const closest = enemies.findClosestInRange(this.x, this.z, PLAYER_CONFIG.cleaveRadius, this.currentDungeonId);
       if (closest) {
         this.targetEnemy = closest;
         this.performBasicAttack(closest);
       } else {
         this.performEmptySwing();
       }
+      return;
+    }
+
+    // Cannot cast Hava Kilici while mounted!
+    if (skillId === 'aura' && this.mounted) {
+      this.onToast('At üstündeyken Hava Kılıcı basamazsın! Önce attan in (H).');
       return;
     }
 
@@ -204,8 +364,8 @@ export class Player {
     if (skillId === 'aura') {
       this.auraTimer = spec.duration;
       soundFX.playAura();
-      this.vfx.spawnShockwave(this.x, this.z, 0x00f0ff, 2.2);
-      this.vfx.spawnFloatingText(this.x, 2.3, this.z, 'Hava Kılıcı!', 'aura-hit');
+      this.vfx.spawnShockwave(this.x, this.z, 0x00f0ff, 2.4);
+      this.vfx.spawnFloatingText(this.x, 2.3, this.z, 'Hava Kılıcı (60s)!', 'aura-hit');
       return;
     }
 
@@ -214,12 +374,35 @@ export class Player {
       this.whirlAnimTimer = 0.34;
       this.vfx.spawnWhirlwind(this.x, this.z, spec.radius, this.auraTimer > 0);
       const dmg = Math.round(this.getAttackPower() * spec.damageMultiplier);
-      const hits = enemies.getAliveInRadius(this.x, this.z, spec.radius);
+      const hits = enemies.getAliveInRadius(this.x, this.z, spec.radius, this.currentDungeonId);
       for (const e of hits) {
         this.applyDamageToEnemy(e, dmg, 'skill-hit', 1.25);
       }
-      if (hits.length === 0) {
-        this.vfx.spawnFloatingText(this.x, 2.1, this.z, 'Kılıç Çevirme!', 'skill-hit');
+      return;
+    }
+
+    if (skillId === 'earthshatter') {
+      soundFX.playEarthshatter();
+      this.swingAnimTimer = 0.28;
+      this.vfx.spawnEarthshatter(this.x, this.z, spec.radius);
+      this.vfx.spawnFloatingText(this.x, 2.5, this.z, 'Yer Sarsıntısı!', 'stun-hit');
+      const dmg = Math.round(this.getAttackPower() * spec.damageMultiplier);
+      const hits = enemies.getAliveInRadius(this.x, this.z, spec.radius, this.currentDungeonId);
+      for (const e of hits) {
+        this.applyDamageToEnemy(e, dmg, 'stun-hit', 1.45);
+      }
+      return;
+    }
+
+    if (skillId === 'dragonroar') {
+      soundFX.playDragonRoar();
+      this.swingAnimTimer = 0.28;
+      this.vfx.spawnDragonRoar(this.x, this.z, spec.radius);
+      this.vfx.spawnFloatingText(this.x, 2.5, this.z, 'Ejderha Kükremesi!', 'skill-hit');
+      const dmg = Math.round(this.getAttackPower() * spec.damageMultiplier);
+      const hits = enemies.getAliveInRadius(this.x, this.z, spec.radius, this.currentDungeonId);
+      for (const e of hits) {
+        this.applyDamageToEnemy(e, dmg, 'skill-hit', 1.5);
       }
       return;
     }
@@ -230,7 +413,7 @@ export class Player {
         this.targetEnemy.alive &&
         Math.hypot(this.targetEnemy.x - this.x, this.targetEnemy.z - this.z) <= spec.maxDistance + 2
           ? this.targetEnemy
-          : enemies.findClosestInRange(this.x, this.z, spec.maxDistance);
+          : enemies.findClosestInRange(this.x, this.z, spec.maxDistance, this.currentDungeonId);
 
       let endX;
       let endZ;
@@ -263,23 +446,28 @@ export class Player {
     }
   }
 
+  triggerSwingVfxAndSound() {
+    if (this.mounted) {
+      soundFX.playMountedSwing();
+      this.vfx.spawnMountedSlash(this.x, this.z, this.yaw);
+    } else {
+      soundFX.playSwing();
+      this.vfx.spawnSlashArc(this.x, this.z, this.yaw, this.auraTimer > 0 ? 0x00f5ff : 0xeef6ff);
+    }
+  }
+
   performSpaceCleave(enemies) {
     this.attackTimer = PLAYER_CONFIG.attackCooldown;
     this.swingAnimTimer = 0.24;
 
-    const hits = enemies.getAliveInRadius(this.x, this.z, PLAYER_CONFIG.cleaveRadius);
+    const hits = enemies.getAliveInRadius(this.x, this.z, PLAYER_CONFIG.cleaveRadius, this.currentDungeonId);
     if (hits.length > 0) {
       const primary = hits[0];
       this.yaw = Math.atan2(primary.x - this.x, primary.z - this.z);
-      if (!this.targetEnemy || !this.targetEnemy.alive) {
-        this.targetEnemy = primary;
-      }
+      if (!this.targetEnemy || !this.targetEnemy.alive) this.targetEnemy = primary;
     }
 
-    soundFX.playSwing();
-    const slashColor = this.auraTimer > 0 ? 0x00f5ff : 0xeef6ff;
-    this.vfx.spawnSlashArc(this.x, this.z, this.yaw, slashColor);
-
+    this.triggerSwingVfxAndSound();
     const dmg = this.getAttackPower();
     const style = this.auraTimer > 0 ? 'aura-hit' : 'basic-hit';
     for (const enemy of hits) {
@@ -290,76 +478,83 @@ export class Player {
   performEmptySwing() {
     this.attackTimer = PLAYER_CONFIG.attackCooldown;
     this.swingAnimTimer = 0.22;
-    soundFX.playSwing();
-    const slashColor = this.auraTimer > 0 ? 0x00f5ff : 0xeef6ff;
-    this.vfx.spawnSlashArc(this.x, this.z, this.yaw, slashColor);
+    this.triggerSwingVfxAndSound();
   }
 
   performBasicAttack(enemy) {
     this.attackTimer = PLAYER_CONFIG.attackCooldown;
     this.swingAnimTimer = 0.24;
-
-    const dx = enemy.x - this.x;
-    const dz = enemy.z - this.z;
-    this.yaw = Math.atan2(dx, dz);
-
-    soundFX.playSwing();
-    const slashColor = this.auraTimer > 0 ? 0x00f5ff : 0xeef6ff;
-    this.vfx.spawnSlashArc(this.x, this.z, this.yaw, slashColor);
-
-    const dmg = this.getAttackPower();
-    this.applyDamageToEnemy(enemy, dmg, this.auraTimer > 0 ? 'aura-hit' : 'basic-hit', 0.8);
+    this.yaw = Math.atan2(enemy.x - this.x, enemy.z - this.z);
+    this.triggerSwingVfxAndSound();
+    this.applyDamageToEnemy(enemy, this.getAttackPower(), this.auraTimer > 0 ? 'aura-hit' : 'basic-hit', 0.8);
   }
 
-  applyDamageToEnemy(enemy, amount, styleClass, knockbackStrength = 0.8) {
+  applyDamageToEnemy(enemy, rawAmount, styleClass, knockbackStrength = 0.8) {
     if (!enemy || !enemy.alive) return;
+
+    // Level-difference scaling: low-level player struggles against much higher-level Metins/Bosses
+    const enemyLevel = enemy.type === 'metin' ? enemy.tierSpec.level : enemy.spec.level;
+    const gap = enemyLevel - this.level;
+    let finalDmg = rawAmount;
+    let suffix = '';
+    if (gap > 4) {
+      const reduction = Math.min(0.88, (gap - 4) * 0.065);
+      finalDmg = Math.max(1, Math.round(rawAmount * (1 - reduction)));
+      if (reduction >= 0.45) suffix = ' (Düşük Lv!)';
+    }
+
     soundFX.playHit();
-    enemy.takeDamage(amount, this);
+    enemy.takeDamage(finalDmg, this);
     if (enemy.alive && enemy.type !== 'metin' && knockbackStrength > 0) {
       enemy.applyKnockback(this.x, this.z, knockbackStrength);
     }
     const labelY = enemy.type === 'metin' ? 2.8 : 2.15;
-    this.vfx.spawnFloatingText(enemy.x, labelY, enemy.z, `-${amount}`, styleClass);
+    this.vfx.spawnFloatingText(enemy.x, labelY, enemy.z, `-${finalDmg}${suffix}`, styleClass);
   }
 
   takeDamage(amount) {
-    if (isInsideSafeZone(this.x, this.z)) return;
+    if (this.dead || this.invulnTimer > 0) return;
+    if (!this.inDungeon && isInsideSafeZone(this.x, this.z)) return;
     const reduced = Math.max(1, amount - Math.floor(this.getDefense() * 0.45));
     this.hp = Math.max(0, this.hp - reduced);
     this.vfx.spawnFloatingText(this.x, 2.0, this.z, `-${reduced}`, 'player-hit');
 
     if (this.hp <= 0) {
-      this.hp = this.getMaxHp();
-      this.mp = PLAYER_CONFIG.maxMp;
-      this.x = PLAYER_SPAWN.x;
-      this.z = PLAYER_SPAWN.z;
+      this.dead = true;
       this.moveDest = null;
       this.targetEnemy = null;
       this.dashState = null;
-      this.onToast('Canın tükendi! Güvenli Şehirde yeniden doğdun.');
-      this.vfx.spawnShockwave(this.x, this.z, 0x55ff99, 2.4);
+      this.mesh.rotation.z = Math.PI / 2;
+      soundFX.playDeath();
+      if (this.onDeath) this.onDeath();
     }
   }
 
   resolvePosition(nx, nz, enemyObstacles) {
-    let x = Math.max(MAP_BOUNDS.minX, Math.min(MAP_BOUNDS.maxX, nx));
-    let z = Math.max(MAP_BOUNDS.minZ, Math.min(MAP_BOUNDS.maxZ, nz));
+    const b = this.inDungeon ? DUNGEONS[this.currentDungeonId].bounds : MAP_BOUNDS;
+    let x = Math.max(b.minX, Math.min(b.maxX, nx));
+    let z = Math.max(b.minZ, Math.min(b.maxZ, nz));
 
-    const wallX = -8.2;
-    if (Math.abs(x - wallX) < 0.85 && Math.abs(z) > 4.4 && Math.abs(z) < 16.4) {
-      x = x < wallX ? wallX - 0.85 : wallX + 0.85;
-    }
-    if (x < -7.5 && x > -32.5) {
-      if (Math.abs(z - SAFE_ZONE.minZ) < 0.85) {
-        z = z < SAFE_ZONE.minZ ? SAFE_ZONE.minZ - 0.85 : SAFE_ZONE.minZ + 0.85;
+    if (!this.inDungeon) {
+      const wallX = -8.2;
+      if (Math.abs(x - wallX) < 0.85 && Math.abs(z) > 4.4 && Math.abs(z) < 16.4) {
+        x = x < wallX ? wallX - 0.85 : wallX + 0.85;
       }
-      if (Math.abs(z - SAFE_ZONE.maxZ) < 0.85) {
-        z = z < SAFE_ZONE.maxZ ? SAFE_ZONE.maxZ - 0.85 : SAFE_ZONE.maxZ + 0.85;
+      if (x < -7.5 && x > -32.5) {
+        if (Math.abs(z - SAFE_ZONE.minZ) < 0.85) {
+          z = z < SAFE_ZONE.minZ ? SAFE_ZONE.minZ - 0.85 : SAFE_ZONE.minZ + 0.85;
+        }
+        if (Math.abs(z - SAFE_ZONE.maxZ) < 0.85) {
+          z = z < SAFE_ZONE.maxZ ? SAFE_ZONE.maxZ - 0.85 : SAFE_ZONE.maxZ + 0.85;
+        }
       }
     }
 
     const playerRadius = this.mounted ? 0.72 : 0.55;
-    const allObstacles = [...this.world.obstacles, ...enemyObstacles];
+    const staticObs = this.inDungeon
+      ? this.world.dungeonObstacles[this.currentDungeonId] || []
+      : this.world.obstacles;
+    const allObstacles = [...staticObs, ...enemyObstacles];
     for (const obs of allObstacles) {
       const dx = x - obs.x;
       const dz = z - obs.z;
@@ -401,7 +596,27 @@ export class Player {
     const armor = this.inventory.equipped.armor;
     const helmet = this.inventory.equipped.helmet;
 
-    // Armor visual & +7/+8/+9 glow
+    let maxGearLevel = 0;
+    let hasMythicHigh = false;
+    for (const eq of [weapon, shield, armor, helmet]) {
+      if (!eq) continue;
+      maxGearLevel = Math.max(maxGearLevel, eq.level || 0);
+      if (eq.level >= 7 && ITEM_TEMPLATES[eq.templateId]?.mythic) hasMythicHigh = true;
+    }
+
+    this.lightBeams.visible = maxGearLevel >= 7;
+    if (this.lightBeams.visible) {
+      this.lightBeams.rotation.y = time * 1.1;
+      this.beamMat.color.setHex(maxGearLevel >= 9 ? 0xffd43b : maxGearLevel === 8 ? 0xff922b : 0x748ffc);
+      this.beamMat.opacity = 0.24 + Math.sin(time * 5) * 0.08;
+    }
+
+    this.lightningGroup.visible = hasMythicHigh;
+    if (hasMythicHigh) {
+      this.lightningGroup.rotation.y = -time * 4.5;
+      this.lightningGroup.scale.y = 0.8 + Math.random() * 0.45;
+    }
+
     let armorBaseHex = 0x9b2226;
     if (armor) {
       if (armor.templateId === 'blue_steel_armor') armorBaseHex = 0x1c7ed6;
@@ -416,7 +631,6 @@ export class Player {
       time
     );
 
-    // Shield visual & +7/+8/+9 glow
     this.shieldGroup.visible = Boolean(shield);
     if (shield) {
       const shieldHex =
@@ -434,7 +648,6 @@ export class Player {
       );
     }
 
-    // Helmet visual & +7/+8/+9 glow
     this.helmetMesh.visible = Boolean(helmet);
     if (helmet) {
       const helmTpl = ITEM_TEMPLATES[helmet.templateId];
@@ -448,8 +661,10 @@ export class Player {
       this.applyTierGlow(this.helmetMat, helmet.level, helmHex, Boolean(helmTpl?.mythic), time);
     }
 
-    // Weapon visual & +7/+8/+9 glow
     this.swordPivot.visible = Boolean(weapon);
+    this.havaSparks.visible = Boolean(weapon && this.auraTimer > 0);
+    if (this.havaSparks.visible) this.havaSparks.rotation.z = time * 8;
+
     if (weapon) {
       const tpl = ITEM_TEMPLATES[weapon.templateId];
       const is2H = Boolean(tpl && tpl.twoHanded);
@@ -460,9 +675,9 @@ export class Player {
       if (this.auraTimer > 0) {
         this.bladeMat.color.setHex(0xb8fcff);
         this.bladeMat.emissive.setHex(0x00e5ff);
-        this.bladeMat.emissiveIntensity = 2.1 + Math.sin(time * 10) * 0.25;
+        this.bladeMat.emissiveIntensity = 2.2 + Math.sin(time * 10) * 0.25;
         this.swordLight.color.setHex(0x00e5ff);
-        this.swordLight.intensity = 2.4;
+        this.swordLight.intensity = 2.6;
       } else {
         const bladeHex = isMythic ? 0x99f6ff : tpl?.rare ? 0xffd8a8 : 0xd9e2ec;
         this.applyTierGlow(this.bladeMat, weapon.level, bladeHex, isMythic, time);
@@ -493,13 +708,21 @@ export class Player {
     }
     if (this.auraTimer > 0) this.auraTimer = Math.max(0, this.auraTimer - dt);
     if (this.attackTimer > 0) this.attackTimer = Math.max(0, this.attackTimer - dt);
+    if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+
+    if (this.dead) {
+      this.mesh.position.set(this.x, 0.35, this.z);
+      this.updateGearVisuals(time);
+      return;
+    }
 
     const maxHp = this.getMaxHp();
-    const inTown = isInsideSafeZone(this.x, this.z);
-    this.hp = Math.min(maxHp, this.hp + (inTown ? 18 : 3.5) * dt);
-    this.mp = Math.min(PLAYER_CONFIG.maxMp, this.mp + (inTown ? 16 : 6.5) * dt);
+    const maxMp = this.getMaxMp();
+    const inTown = !this.inDungeon && isInsideSafeZone(this.x, this.z);
+    this.hp = Math.min(maxHp, this.hp + (inTown ? 20 : 3.5) * dt);
+    this.mp = Math.min(maxMp, this.mp + (inTown ? 18 : 6.5) * dt);
 
-    const enemyObs = enemies.getStaticObstacles();
+    const enemyObs = enemies.getStaticObstacles(this.currentDungeonId);
 
     if (this.dashState) {
       this.dashState.elapsed += dt;
@@ -528,7 +751,6 @@ export class Player {
       return;
     }
 
-    // Spacebar held -> AoE Cleave basic attack!
     if (this.keys.has('Space') && this.attackTimer <= 0) {
       this.useSkill('basic', enemies, true);
     }
@@ -540,22 +762,10 @@ export class Player {
     const left = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
     const right = this.keys.has('KeyD') || this.keys.has('ArrowRight');
 
-    if (up) {
-      moveX -= 1;
-      moveZ -= 1;
-    }
-    if (down) {
-      moveX += 1;
-      moveZ += 1;
-    }
-    if (left) {
-      moveX -= 1;
-      moveZ += 1;
-    }
-    if (right) {
-      moveX += 1;
-      moveZ -= 1;
-    }
+    if (up) { moveX -= 1; moveZ -= 1; }
+    if (down) { moveX += 1; moveZ += 1; }
+    if (left) { moveX -= 1; moveZ += 1; }
+    if (right) { moveX += 1; moveZ -= 1; }
 
     const usingWasd = moveX !== 0 || moveZ !== 0;
 
@@ -577,17 +787,25 @@ export class Player {
           ? this.world.itemShop
           : this.pendingInteract === 'armor_shop'
             ? this.world.armorShop
-            : this.world.blacksmith;
-      const dx = npc.x - this.x;
-      const dz = npc.z - this.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist <= PLAYER_CONFIG.interactRange) {
-        const type = this.pendingInteract;
+            : this.pendingInteract === 'dungeon_menu'
+              ? (this.x > 100 ? this.world.dungeonPortal : this.world.dungeonNpc)
+              : this.pendingInteract === 'dungeon_exit'
+                ? this.world.dungeonExitPortals[this.currentDungeonId]
+                : this.world.blacksmith;
+      if (!npc) {
         this.pendingInteract = null;
-        this.yaw = Math.atan2(dx, dz);
-        callbacks.onOpenNpc(type);
       } else {
-        this.stepToward(npc.x, npc.z, dt, enemyObs);
+        const dx = npc.x - this.x;
+        const dz = npc.z - this.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist <= PLAYER_CONFIG.interactRange) {
+          const type = this.pendingInteract;
+          this.pendingInteract = null;
+          this.yaw = Math.atan2(dx, dz);
+          callbacks.onOpenNpc(type);
+        } else {
+          this.stepToward(npc.x, npc.z, dt, enemyObs);
+        }
       }
     } else if (this.pendingLoot) {
       if (this.pendingLoot.collected) {
@@ -616,9 +834,7 @@ export class Player {
         const dist = Math.hypot(dx, dz);
         if (dist <= range) {
           this.yaw = Math.atan2(dx, dz);
-          if (this.attackTimer <= 0) {
-            this.performBasicAttack(this.targetEnemy);
-          }
+          if (this.attackTimer <= 0) this.performBasicAttack(this.targetEnemy);
         } else {
           this.stepToward(this.targetEnemy.x, this.targetEnemy.z, dt, enemyObs);
         }

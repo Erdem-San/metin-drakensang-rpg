@@ -13,17 +13,57 @@ export class InventorySystem {
   constructor(onChange) {
     this.onChange = onChange;
     this.gold = 60;
-    this.bagSize = 30;
+    this.numTabs = 5;
+    this.slotsPerTab = 30;
+    this.bagSize = this.numTabs * this.slotsPerTab; // 150 slots across 5 tabs
+    this.activeTab = 0;
     this.bag = new Array(this.bagSize).fill(null);
     this.equipped = {};
     for (const s of EQUIP_SLOTS) {
       this.equipped[s.id] = null;
     }
 
-    // Starter weapon equipped + starter potions
     this.equipped.weapon = this.createItem('war_sword', 0, 1);
-    this.addItem('hp_potion', 0, 2, true);
-    this.addItem('mp_potion', 0, 2, true);
+    this.addItem('hp_potion', 0, 3, true);
+    this.addItem('mp_potion', 0, 3, true);
+  }
+
+  serialize() {
+    return {
+      gold: this.gold,
+      activeTab: this.activeTab,
+      bag: this.bag,
+      equipped: this.equipped,
+      nextItemUid,
+    };
+  }
+
+  deserialize(data) {
+    if (!data) return;
+    if (typeof data.gold === 'number') this.gold = data.gold;
+    if (typeof data.activeTab === 'number') {
+      this.activeTab = Math.max(0, Math.min(this.numTabs - 1, data.activeTab));
+    }
+    if (Array.isArray(data.bag)) {
+      this.bag = new Array(this.bagSize).fill(null);
+      for (let i = 0; i < Math.min(data.bag.length, this.bagSize); i++) {
+        this.bag[i] = data.bag[i];
+      }
+    }
+    if (data.equipped) {
+      for (const s of EQUIP_SLOTS) {
+        this.equipped[s.id] = data.equipped[s.id] || null;
+      }
+    }
+    if (typeof data.nextItemUid === 'number') {
+      nextItemUid = Math.max(nextItemUid, data.nextItemUid);
+    }
+    this.notify();
+  }
+
+  setActiveTab(tabIdx) {
+    this.activeTab = Math.max(0, Math.min(this.numTabs - 1, tabIdx));
+    this.notify();
   }
 
   createItem(templateId, level = 0, count = 1) {
@@ -145,7 +185,7 @@ export class InventorySystem {
     this.notify();
   }
 
-  equipFromBag(bagIdx, targetSlotId = null) {
+  equipFromBag(bagIdx, targetSlotId = null, playerLevel = 1) {
     const item = this.bag[bagIdx];
     if (!item) return { ok: false, reason: 'Eşya bulunamadı.' };
     const tpl = ITEM_TEMPLATES[item.templateId];
@@ -155,13 +195,15 @@ export class InventorySystem {
     if (targetSlotId && targetSlotId !== tpl.slot) {
       return { ok: false, reason: `Bu eşya sadece ${tpl.slot} yuvasına takılır.` };
     }
+    const reqLvl = tpl.reqLevel || 1;
+    if (playerLevel < reqLvl) {
+      return { ok: false, reason: `Bu eşya için Seviye ${reqLvl} gerekir!` };
+    }
 
     const slotId = tpl.slot;
     let extraMsg = null;
 
-    // 2H Longsword <-> Shield exclusivity rule
     if (slotId === 'weapon' && tpl.twoHanded && this.equipped.shield) {
-      // Remove shield first; put it in free slot (or swap after)
       const shieldItem = this.equipped.shield;
       const freeOther = this.bag.findIndex((it, idx) => it === null && idx !== bagIdx);
       if (freeOther === -1 && this.equipped.weapon) {
@@ -171,11 +213,10 @@ export class InventorySystem {
       if (freeOther !== -1) {
         this.bag[freeOther] = shieldItem;
       } else {
-        // Put weapon in bagIdx later? Wait: if freeOther === -1 and no weapon equipped, bagIdx becomes free!
         this.bag[bagIdx] = shieldItem;
         this.equipped.weapon = item;
         this.notify();
-        return { ok: true, message: `${getItemDisplayName(item)} kuşanıldı! (Çift elli olduğu için Kalkan çıkarıldı)` };
+        return { ok: true, message: `${getItemDisplayName(item)} kuşanıldı! (Kalkan çıkarıldı)` };
       }
       extraMsg = 'Uzun Kılıç çift elli olduğu için Kalkan çıkarıldı!';
     }
@@ -199,7 +240,7 @@ export class InventorySystem {
     return { ok: true, message: extraMsg || `${getItemDisplayName(item)} kuşanıldı!` };
   }
 
-  unequipToBag(slotId, targetBagIdx = null) {
+  unequipToBag(slotId, targetBagIdx = null, playerLevel = 1) {
     const item = this.equipped[slotId];
     if (!item) return { ok: false };
 
@@ -213,7 +254,7 @@ export class InventorySystem {
       }
       const dstTpl = ITEM_TEMPLATES[dst.templateId];
       if (dstTpl && dstTpl.slot === slotId) {
-        return this.equipFromBag(targetBagIdx, slotId);
+        return this.equipFromBag(targetBagIdx, slotId, playerLevel);
       }
       return { ok: false };
     }
@@ -233,12 +274,8 @@ export class InventorySystem {
     if (!tpl) return { ok: false };
 
     if (tpl.slot === 'consumable') {
-      if (tpl.healHp) {
-        player.heal(tpl.healHp, 0);
-      }
-      if (tpl.healMp) {
-        player.heal(0, tpl.healMp);
-      }
+      if (tpl.healHp) player.heal(tpl.healHp, 0);
+      if (tpl.healMp) player.heal(0, tpl.healMp);
       item.count -= 1;
       if (item.count <= 0) this.bag[bagIdx] = null;
       this.notify();
@@ -246,7 +283,7 @@ export class InventorySystem {
     }
 
     if (this.equipped.hasOwnProperty(tpl.slot)) {
-      return this.equipFromBag(bagIdx);
+      return this.equipFromBag(bagIdx, null, player.level);
     }
 
     return { ok: false };
@@ -280,17 +317,20 @@ export class InventorySystem {
     return list;
   }
 
+  getSellPrice(item, inBag = true) {
+    const tpl = ITEM_TEMPLATES[item.templateId];
+    if (!tpl) return 0;
+    const unitPrice = (tpl.sellValue || 10) + (item.level || 0) * 14;
+    return inBag && this.isStackable(item.templateId) ? unitPrice * item.count : unitPrice;
+  }
+
   upgradeItem(uid) {
     const found = this.findItemByUid(uid);
     if (!found) return { ok: false, reason: 'Eşya bulunamadı.' };
     const item = found.item;
     const tpl = ITEM_TEMPLATES[item.templateId];
-    if (!tpl || !tpl.upgradeable) {
-      return { ok: false, reason: 'Bu eşya yükseltilemez.' };
-    }
-    if (item.level >= 9) {
-      return { ok: false, reason: 'Bu eşya zaten maksimum (+9) seviyede!' };
-    }
+    if (!tpl || !tpl.upgradeable) return { ok: false, reason: 'Bu eşya yükseltilemez.' };
+    if (item.level >= 9) return { ok: false, reason: 'Bu eşya zaten maksimum (+9) seviyede!' };
 
     const spec = getUpgradeSpec(item.level);
     if (this.getScrollCount() < spec.scrollCost) {
@@ -322,12 +362,8 @@ export class InventorySystem {
     if (!found) return { ok: false, reason: 'Eşya bulunamadı.' };
     const item = found.item;
     const tpl = ITEM_TEMPLATES[item.templateId];
-    if (!tpl || !tpl.evolvesTo) {
-      return { ok: false, reason: 'Bu eşya dönüştürülemez.' };
-    }
-    if (item.level < 9) {
-      return { ok: false, reason: 'Dönüşüm için eşyanın +9 olması gerekir!' };
-    }
+    if (!tpl || !tpl.evolvesTo) return { ok: false, reason: 'Bu eşya dönüştürülemez.' };
+    if (item.level < 9) return { ok: false, reason: 'Dönüşüm için eşyanın +9 olması gerekir!' };
     if (this.getEssenceCount() < EVOLUTION_COST.essenceCost) {
       return {
         ok: false,
@@ -345,25 +381,14 @@ export class InventorySystem {
     item.templateId = tpl.evolvesTo;
     item.level = 0;
     this.notify();
-    return {
-      ok: true,
-      oldName,
-      newName: getItemDisplayName(item),
-      item,
-    };
+    return { ok: true, oldName, newName: getItemDisplayName(item), item };
   }
 
   sellItem(uid) {
     const found = this.findItemByUid(uid);
     if (!found) return { ok: false, reason: 'Eşya bulunamadı.' };
     const item = found.item;
-    const tpl = ITEM_TEMPLATES[item.templateId];
-    if (!tpl) return { ok: false, reason: 'Satılamaz.' };
-
-    const unitPrice = (tpl.sellValue || 5) + (item.level || 0) * 8;
-    const totalPrice = found.location === 'bag' && this.isStackable(item.templateId)
-      ? unitPrice * item.count
-      : unitPrice;
+    const totalPrice = this.getSellPrice(item, found.location === 'bag');
 
     if (found.location === 'equipped') {
       this.equipped[found.key] = null;
@@ -376,6 +401,22 @@ export class InventorySystem {
     return { ok: true, earned: totalPrice, name: getItemDisplayName(item) };
   }
 
+  sellMultipleByUids(uids) {
+    let count = 0;
+    let totalEarned = 0;
+    for (const uid of uids) {
+      const found = this.findItemByUid(uid);
+      if (!found || found.location !== 'bag') continue;
+      const price = this.getSellPrice(found.item, true);
+      this.bag[found.key] = null;
+      this.gold += price;
+      totalEarned += price;
+      count++;
+    }
+    if (count > 0) this.notify();
+    return { count, totalEarned };
+  }
+
   buyItem(templateId) {
     const tpl = ITEM_TEMPLATES[templateId];
     if (!tpl) return { ok: false, reason: 'Ürün bulunamadı.' };
@@ -383,9 +424,7 @@ export class InventorySystem {
       return { ok: false, reason: `Yetersiz Altın! Gereken: ${tpl.buyPrice} Altın.` };
     }
     const added = this.addItem(templateId, 0, 1, true);
-    if (!added) {
-      return { ok: false, reason: 'Envanter dolu!' };
-    }
+    if (!added) return { ok: false, reason: 'Envanter dolu!' };
     this.gold -= tpl.buyPrice;
     this.notify();
     return { ok: true, name: tpl.upgradeable ? `+0 ${tpl.name}` : tpl.name, cost: tpl.buyPrice };

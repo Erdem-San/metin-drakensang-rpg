@@ -1,4 +1,5 @@
 import {
+  DUNGEONS,
   MAP_BOUNDS,
   METIN_SPAWNS,
   METIN_TIERS,
@@ -16,7 +17,8 @@ class MetinStone {
     this.uid = spawn.id;
     this.manager = manager;
     this.type = 'metin';
-    this.tier = spawn.tier || 'metin_low';
+    this.dungeonId = spawn.dungeonId || null;
+    this.tier = spawn.tier || 'metin_1';
     this.tierSpec = METIN_TIERS[this.tier];
     this.name = this.tierSpec.name;
     this.x = spawn.x;
@@ -72,7 +74,7 @@ class MetinStone {
     this.manager.onToast(`${this.name} kırıldı!`);
     this.manager.lootSystem.dropFromMetin(this);
     if (this.manager.onKillCallback) {
-      this.manager.onKillCallback('metin', this.tier);
+      this.manager.onKillCallback('metin', this.tier, this.tierSpec.xp);
     }
   }
 
@@ -113,10 +115,11 @@ class MetinStone {
 }
 
 class Monster {
-  constructor(scene, kind, x, z, isMinion = false, manager = null) {
+  constructor(scene, kind, x, z, isMinion = false, manager = null, dungeonId = null) {
     this.uid = `mob-${enemyUid++}`;
     this.manager = manager;
     this.type = 'monster';
+    this.dungeonId = dungeonId;
     this.kind = kind;
     this.spec = MONSTER_TYPES[kind];
     this.name = this.spec.name;
@@ -135,10 +138,10 @@ class Monster {
     this.stunTimer = 0;
     this.swingAnim = 0;
 
-    // Knockback state
     this.kbVx = 0;
     this.kbVz = 0;
     this.kbTimer = 0;
+    this.summonTimer = 5.5;
 
     const { root, armPivot, stunGroup } = MeshFactory.createMonster(kind, this.spec.scale);
     this.mesh = root;
@@ -165,7 +168,7 @@ class Monster {
     const dx = this.x - fromX;
     const dz = this.z - fromZ;
     const dist = Math.hypot(dx, dz) || 1;
-    const scaleFactor = this.spec.isBoss ? 0.35 : 1.0;
+    const scaleFactor = this.spec.isBoss ? 0.32 : 1.0;
     this.kbVx = (dx / dist) * strength * 7.5 * scaleFactor;
     this.kbVz = (dz / dist) * strength * 7.5 * scaleFactor;
     this.kbTimer = 0.14;
@@ -188,7 +191,7 @@ class Monster {
     this.respawnTimer = this.spec.respawnSeconds;
     this.manager.lootSystem.dropFromMonster(this);
     if (this.manager.onKillCallback) {
-      this.manager.onKillCallback(this.kind);
+      this.manager.onKillCallback(this.kind, null, this.spec.xp);
     }
   }
 
@@ -205,13 +208,14 @@ class Monster {
   }
 
   clampSafeAndBounds(nx, nz) {
+    const b = this.dungeonId ? DUNGEONS[this.dungeonId].bounds : MAP_BOUNDS;
     let x = nx;
     let z = nz;
-    if (x <= SAFE_ZONE.maxX + 0.6 && z >= SAFE_ZONE.minZ - 0.5 && z <= SAFE_ZONE.maxZ + 0.5) {
+    if (!this.dungeonId && x <= SAFE_ZONE.maxX + 0.6 && z >= SAFE_ZONE.minZ - 0.5 && z <= SAFE_ZONE.maxZ + 0.5) {
       x = SAFE_ZONE.maxX + 0.6;
     }
-    x = Math.max(MAP_BOUNDS.minX, Math.min(MAP_BOUNDS.maxX, x));
-    z = Math.max(MAP_BOUNDS.minZ, Math.min(MAP_BOUNDS.maxZ, z));
+    x = Math.max(b.minX + 1, Math.min(b.maxX - 1, x));
+    z = Math.max(b.minZ + 1, Math.min(b.maxZ - 1, z));
     return { x, z };
   }
 
@@ -225,9 +229,13 @@ class Monster {
       return;
     }
 
+    // Strict isolation: only update/aggro if player is in the same instance (Open World vs specific Dungeon)
+    if (player.currentDungeonId !== this.dungeonId) {
+      return;
+    }
+
     if (this.attackTimer > 0) this.attackTimer -= dt;
 
-    // Knockback slide
     if (this.kbTimer > 0) {
       this.kbTimer = Math.max(0, this.kbTimer - dt);
       const next = this.clampSafeAndBounds(this.x + this.kbVx * dt, this.z + this.kbVz * dt);
@@ -250,13 +258,22 @@ class Monster {
     const dxP = player.x - this.x;
     const dzP = player.z - this.z;
     const distToPlayer = Math.hypot(dxP, dzP);
-    const playerSafe = isInsideSafeZone(player.x, player.z);
+    const playerSafe = !player.inDungeon && isInsideSafeZone(player.x, player.z);
     const distFromSpawn = Math.hypot(this.x - this.spawnX, this.z - this.spawnZ);
 
     const shouldChase =
-      !playerSafe &&
+      !player.dead &&
+      (player.inDungeon || !playerSafe) &&
       distToPlayer <= this.spec.aggroRange &&
       distFromSpawn <= this.spec.leashRange;
+
+    if (this.spec.isFinalBoss && shouldChase) {
+      this.summonTimer -= dt;
+      if (this.summonTimer <= 0) {
+        this.summonTimer = 7.0;
+        this.manager.spawnBossMinions(this);
+      }
+    }
 
     if (shouldChase) {
       if (distToPlayer <= this.spec.attackRange) {
@@ -310,31 +327,36 @@ export class EnemyManager {
     this.onKillCallback = onKillCallback;
 
     this.metins = METIN_SPAWNS.map((s) => new MetinStone(scene, s, this));
-    this.monsters = MONSTER_SPAWNS.map((s) => new Monster(scene, s.kind, s.x, s.z, false, this));
-  }
-
-  getAllEnemies() {
-    return [...this.metins, ...this.monsters];
-  }
-
-  getStaticObstacles() {
-    return this.metins
-      .filter((m) => m.alive)
-      .map((m) => ({ x: m.x, z: m.z, radius: m.tierSpec.radius }));
-  }
-
-  getAliveInRadius(x, z, radius) {
-    return this.getAllEnemies().filter(
-      (e) =>
-        e.alive &&
-        Math.hypot(e.x - x, e.z - z) <= radius + (e.type === 'metin' ? e.tierSpec.radius * 0.7 : e.spec.radius * 0.5)
+    this.monsters = MONSTER_SPAWNS.map(
+      (s) => new Monster(scene, s.kind, s.x, s.z, false, this, s.dungeonId || null)
     );
   }
 
-  findClosestInRange(x, z, maxRange) {
+  getAllEnemies(dungeonId = undefined) {
+    const all = [...this.metins, ...this.monsters];
+    if (dungeonId === undefined) return all;
+    return all.filter((e) => e.dungeonId === dungeonId);
+  }
+
+  getStaticObstacles(dungeonId = null) {
+    return this.metins
+      .filter((m) => m.alive && m.dungeonId === dungeonId)
+      .map((m) => ({ x: m.x, z: m.z, radius: m.tierSpec.radius }));
+  }
+
+  getAliveInRadius(x, z, radius, dungeonId = null) {
+    return this.getAllEnemies(dungeonId).filter(
+      (e) =>
+        e.alive &&
+        Math.hypot(e.x - x, e.z - z) <=
+          radius + (e.type === 'metin' ? e.tierSpec.radius * 0.7 : e.spec.radius * 0.5)
+    );
+  }
+
+  findClosestInRange(x, z, maxRange, dungeonId = null) {
     let best = null;
     let bestDist = maxRange;
-    for (const e of this.getAllEnemies()) {
+    for (const e of this.getAllEnemies(dungeonId)) {
       if (!e.alive) continue;
       const d = Math.hypot(e.x - x, e.z - z);
       if (d <= bestDist) {
@@ -352,9 +374,23 @@ export class EnemyManager {
     const kind = metin.tierSpec.spawnKind || 'skeleton';
     for (let i = 0; i < 2; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const sx = Math.max(SAFE_ZONE.maxX + 1.5, metin.x + Math.cos(angle) * 2.8);
-      const sz = Math.max(MAP_BOUNDS.minZ + 1, Math.min(MAP_BOUNDS.maxZ - 1, metin.z + Math.sin(angle) * 2.8));
-      const minion = new Monster(this.scene, kind, sx, sz, true, this);
+      const sx = metin.dungeonId
+        ? metin.x + Math.cos(angle) * 2.5
+        : Math.max(SAFE_ZONE.maxX + 1.5, metin.x + Math.cos(angle) * 2.8);
+      const sz = metin.z + Math.sin(angle) * 2.5;
+      const minion = new Monster(this.scene, kind, sx, sz, true, this, metin.dungeonId);
+      this.monsters.push(minion);
+    }
+  }
+
+  spawnBossMinions(boss) {
+    this.vfx.spawnShockwave(boss.x, boss.z, 0xff0055, 3.2);
+    this.vfx.spawnFloatingText(boss.x, 4.0, boss.z, 'Zindan Muhafızları Çağrıldı!', 'stun-hit');
+    for (let i = 0; i < 2; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sx = boss.x + Math.cos(a) * 2.6;
+      const sz = boss.z + Math.sin(a) * 2.6;
+      const minion = new Monster(this.scene, 'skeleton', sx, sz, true, this, boss.dungeonId);
       this.monsters.push(minion);
     }
   }
