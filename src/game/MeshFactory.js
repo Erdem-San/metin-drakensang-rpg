@@ -49,15 +49,32 @@ export const MeshFactory = {
     helmetMesh.add(helmHorns);
     riderGroup.add(helmetMesh);
 
+    let gltfParts = null;
     if (gltfInst) {
       riderGroup.add(gltfInst.scene);
+      const getNode = (name) => gltfInst.scene.getObjectByName(name) || null;
+      gltfParts = {
+        sword1H: getNode('1H_Sword'),
+        sword2H: getNode('2H_Sword'),
+        swordOffhand: getNode('1H_Sword_Offhand'),
+        shieldRect: getNode('Rectangle_Shield'),
+        shieldSpike: getNode('Spike_Shield'),
+        shieldRound: getNode('Round_Shield'),
+        shieldBadge: getNode('Badge_Shield'),
+        helmet: getNode('Knight_Helmet'),
+        handR: getNode('handslot.r'),
+      };
+      // Hide extra offhand/duplicate shields by default
+      for (const k of ['sword2H', 'swordOffhand', 'shieldRect', 'shieldSpike', 'shieldRound', 'shieldBadge']) {
+        if (gltfParts[k]) gltfParts[k].visible = false;
+      }
     } else {
       const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 0.72, 6, 12), armorMat);
       body.position.y = 0.85;
       riderGroup.add(body);
     }
 
-    // Equipable Shield on Left Arm
+    // Equipable Shield (hidden when gltfParts handles real 3D shield)
     const shieldMat = new THREE.MeshStandardMaterial({
       color: 0x455a75,
       metalness: 0.75,
@@ -66,39 +83,18 @@ export const MeshFactory = {
       emissiveIntensity: 0,
     });
     const shieldGroup = new THREE.Group();
-    shieldGroup.position.set(-0.52, 1.05, 0.22);
-    shieldGroup.rotation.y = -0.4;
-    const shieldPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.32, 0.09, 6), shieldMat);
-    shieldPlate.rotation.x = Math.PI / 2;
-    const shieldBoss = new THREE.Mesh(
-      new THREE.SphereGeometry(0.11, 8, 8),
-      new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85, roughness: 0.25 })
-    );
-    shieldBoss.position.z = 0.05;
-    shieldGroup.add(shieldPlate, shieldBoss);
     shieldGroup.visible = false;
-    riderGroup.add(shieldGroup);
+    if (!gltfParts) {
+      shieldGroup.position.set(-0.52, 1.05, 0.22);
+      shieldGroup.rotation.y = -0.4;
+      const shieldPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.32, 0.09, 6), shieldMat);
+      shieldPlate.rotation.x = Math.PI / 2;
+      shieldGroup.add(shieldPlate);
+      riderGroup.add(shieldGroup);
+    }
 
-    // Sword Arm + Pivot (Right side)
+    // Sword Light & Sparks (attached to Knight's real right hand slot if available!)
     const swordPivot = new THREE.Group();
-    swordPivot.position.set(0.5, 1.05, 0.14);
-    riderGroup.add(swordPivot);
-
-    const hilt = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.04, 0.04, 0.28, 8),
-      new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.8 })
-    );
-    hilt.rotation.x = Math.PI / 2;
-    hilt.position.z = 0.1;
-    swordPivot.add(hilt);
-
-    const guard = new THREE.Mesh(
-      new THREE.BoxGeometry(0.34, 0.05, 0.08),
-      new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.8, roughness: 0.25 })
-    );
-    guard.position.z = 0.24;
-    swordPivot.add(guard);
-
     const bladeMat = new THREE.MeshStandardMaterial({
       color: 0xd9e2ec,
       metalness: 0.88,
@@ -107,42 +103,22 @@ export const MeshFactory = {
       emissiveIntensity: 0,
     });
     const bladeGroup = new THREE.Group();
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.035, 1.15), bladeMat);
-    blade.position.z = 0.84;
-    blade.castShadow = true;
-    bladeGroup.add(blade);
-
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.22, 4), bladeMat);
-    tip.rotation.x = Math.PI / 2;
-    tip.rotation.y = Math.PI / 4;
-    tip.position.z = 1.5;
-    bladeGroup.add(tip);
-
-    // Mythic Crystal Wings on Holy Dragon Sword
     const mythicSwordDecor = new THREE.Group();
-    const wingMat = new THREE.MeshStandardMaterial({
-      color: 0x4ef5ff,
-      emissive: 0x00d9ff,
-      emissiveIntensity: 1.4,
-      metalness: 0.9,
-      roughness: 0.15,
-    });
-    const wingL = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.38, 4), wingMat);
-    wingL.position.set(-0.18, 0.02, 0.34);
-    wingL.rotation.z = 0.85;
-    wingL.rotation.x = Math.PI / 2;
-    const wingR = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.38, 4), wingMat);
-    wingR.position.set(0.18, 0.02, 0.34);
-    wingR.rotation.z = -0.85;
-    wingR.rotation.x = Math.PI / 2;
-    mythicSwordDecor.add(wingL, wingR);
     mythicSwordDecor.visible = false;
-    bladeGroup.add(mythicSwordDecor);
 
-    swordPivot.add(bladeGroup);
+    if (gltfParts && gltfParts.handR) {
+      gltfParts.handR.add(swordPivot);
+    } else {
+      swordPivot.position.set(0.5, 1.05, 0.14);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.035, 1.15), bladeMat);
+      blade.position.z = 0.84;
+      bladeGroup.add(blade);
+      swordPivot.add(bladeGroup);
+      riderGroup.add(swordPivot);
+    }
 
     const swordLight = new THREE.PointLight(0x00e5ff, 0, 6);
-    swordLight.position.set(0, 0.1, 0.9);
+    swordLight.position.set(0, 0.4, 0.4);
     swordPivot.add(swordLight);
 
     // Hava Kilici orbiting cyan aura sparks
@@ -150,7 +126,7 @@ export const MeshFactory = {
     const sparkMat = new THREE.MeshBasicMaterial({ color: 0x5cf4ff });
     for (let i = 0; i < 4; i++) {
       const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), sparkMat);
-      sp.position.set(0, 0, 0.55 + i * 0.25);
+      sp.position.set(0, 0.25 + i * 0.22, 0);
       havaSparks.add(sp);
     }
     havaSparks.visible = false;
@@ -208,6 +184,7 @@ export const MeshFactory = {
       riderGroup,
       horseGroup,
       gltfInst,
+      gltfParts,
       armorMat,
       helmetMesh,
       helmetMat,

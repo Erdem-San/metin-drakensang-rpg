@@ -1238,6 +1238,13 @@ function syncCharacterPreview(time, dt = 0.016) {
   previewWarrior.root.rotation.y = time * 0.65;
   if (previewWarrior.gltfInst) previewWarrior.gltfInst.mixer.update(dt);
   previewWarrior.armorMat.copy(player.armorMat);
+  if (previewWarrior.gltfParts && player.gltfParts) {
+    for (const key of ['sword1H', 'sword2H', 'shieldRect', 'shieldSpike', 'helmet']) {
+      if (previewWarrior.gltfParts[key] && player.gltfParts[key]) {
+        previewWarrior.gltfParts[key].visible = player.gltfParts[key].visible;
+      }
+    }
+  }
   if (previewWarrior.gltfInst && player.gltfInst) {
     for (let i = 0; i < previewWarrior.gltfInst.materials.length; i++) {
       const pm = previewWarrior.gltfInst.materials[i];

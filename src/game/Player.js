@@ -57,6 +57,7 @@ export class Player {
     this.riderGroup = warrior.riderGroup;
     this.horseGroup = warrior.horseGroup;
     this.gltfInst = warrior.gltfInst;
+    this.gltfParts = warrior.gltfParts;
     this.armorMat = warrior.armorMat;
     this.helmetMesh = warrior.helmetMesh;
     this.helmetMat = warrior.helmetMat;
@@ -110,7 +111,7 @@ export class Player {
     if (data.mounted) {
       this.mounted = true;
       this.horseGroup.visible = true;
-      this.riderGroup.position.y = 0.85;
+      this.riderGroup.position.y = 1.18;
     }
     this.mesh.position.set(this.x, 0, this.z);
   }
@@ -215,7 +216,7 @@ export class Player {
     if (this.dead) return;
     this.mounted = !this.mounted;
     this.horseGroup.visible = this.mounted;
-    this.riderGroup.position.y = this.mounted ? 0.85 : 0;
+    this.riderGroup.position.y = this.mounted ? 1.18 : 0;
     soundFX.playAura();
     this.vfx.spawnShockwave(this.x, this.z, 0xf5c542, 2.0);
     this.vfx.spawnFloatingText(
@@ -658,7 +659,46 @@ export class Player {
       time
     );
 
-    this.shieldGroup.visible = Boolean(shield);
+    // Toggle real Knight.glb Sword, Shield & Helmet nodes + apply glow!
+    if (this.gltfParts) {
+      const wepTpl = weapon ? ITEM_TEMPLATES[weapon.templateId] : null;
+      const is2H = Boolean(wepTpl && wepTpl.twoHanded);
+      if (this.gltfParts.sword1H) this.gltfParts.sword1H.visible = Boolean(weapon && !is2H);
+      if (this.gltfParts.sword2H) this.gltfParts.sword2H.visible = Boolean(weapon && is2H);
+
+      const isHighShield = Boolean(shield && (shield.templateId === 'falcon_shield' || shield.templateId === 'titan_shield'));
+      if (this.gltfParts.shieldRect) this.gltfParts.shieldRect.visible = Boolean(shield && !isHighShield);
+      if (this.gltfParts.shieldSpike) this.gltfParts.shieldSpike.visible = Boolean(shield && isHighShield);
+      if (this.gltfParts.helmet) this.gltfParts.helmet.visible = Boolean(helmet);
+
+      const activeSwordNode = is2H ? this.gltfParts.sword2H : this.gltfParts.sword1H;
+      if (activeSwordNode) {
+        const wLvl = weapon ? weapon.level : 0;
+        const isMythicW = Boolean(wepTpl?.mythic);
+        activeSwordNode.traverse((o) => {
+          if (o.isMesh && o.material && o.material.emissive) {
+            if (this.auraTimer > 0) {
+              o.material.emissive.setHex(0x00e5ff);
+              o.material.emissiveIntensity = 1.6 + Math.sin(time * 10) * 0.25;
+            } else if (wLvl >= 9) {
+              o.material.emissive.setHex(isMythicW ? 0x00e5ff : 0xff5500);
+              o.material.emissiveIntensity = 1.2 + Math.sin(time * 7) * 0.25;
+            } else if (wLvl === 8) {
+              o.material.emissive.setHex(0xff6a00);
+              o.material.emissiveIntensity = 0.85;
+            } else if (wLvl === 7) {
+              o.material.emissive.setHex(0x4c6ef5);
+              o.material.emissiveIntensity = 0.65;
+            } else {
+              o.material.emissive.setHex(0x000000);
+              o.material.emissiveIntensity = 0;
+            }
+          }
+        });
+      }
+    }
+
+    this.shieldGroup.visible = Boolean(shield && !this.gltfParts);
     if (shield) {
       const shieldHex =
         shield.templateId === 'titan_shield'
