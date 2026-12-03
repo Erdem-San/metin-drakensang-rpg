@@ -63,6 +63,8 @@ export const MeshFactory = {
         shieldBadge: getNode('Badge_Shield'),
         helmet: getNode('Knight_Helmet'),
         handR: getNode('handslot.r'),
+        upperLegL: getNode('upperleg.l'),
+        upperLegR: getNode('upperleg.r'),
       };
       // Hide extra offhand/duplicate shields by default
       for (const k of ['sword2H', 'swordOffhand', 'shieldRect', 'shieldSpike', 'shieldRound', 'shieldBadge']) {
@@ -132,32 +134,32 @@ export const MeshFactory = {
     havaSparks.visible = false;
     swordPivot.add(havaSparks);
 
-    // +7/+8/+9 Light Beams radiating around character (subtle, sleek aura)
+    // +7/+8/+9 Soft Ground & Waist Aura Ring (no rigid sticks poking through character)
     const lightBeams = new THREE.Group();
     const beamMat = new THREE.MeshBasicMaterial({
       color: 0xffd43b,
       transparent: true,
-      opacity: 0.2,
+      opacity: 0.45,
       side: THREE.DoubleSide,
     });
-    for (let i = 0; i < 4; i++) {
-      const b = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 2.1), beamMat);
-      b.position.y = 1.1;
-      b.rotation.y = (i / 4) * Math.PI;
-      lightBeams.add(b);
-    }
+    const auraRing1 = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.86, 32), beamMat);
+    auraRing1.rotation.x = -Math.PI / 2;
+    auraRing1.position.y = 0.06;
+    const auraRing2 = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.025, 8, 32), beamMat);
+    auraRing2.rotation.x = Math.PI / 2;
+    auraRing2.position.y = 0.85;
+    lightBeams.add(auraRing1, auraRing2);
     lightBeams.visible = false;
     riderGroup.add(lightBeams);
 
-    // Mythic +7/+8/+9 Crackling Electric / Lightning Arcs
+    // Mythic +7/+8/+9 Orbiting Electric Spark Orbs (replaces rigid straight sticks!)
     const lightningGroup = new THREE.Group();
     const boltMat = new THREE.MeshBasicMaterial({ color: 0x66f7ff });
-    for (let i = 0; i < 5; i++) {
-      const bolt = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.65, 0.03), boltMat);
-      const a = (i / 5) * Math.PI * 2;
-      bolt.position.set(Math.cos(a) * 0.72, 1.05, Math.sin(a) * 0.72);
-      bolt.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.45;
-      lightningGroup.add(bolt);
+    for (let i = 0; i < 6; i++) {
+      const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), boltMat);
+      const a = (i / 6) * Math.PI * 2;
+      spark.position.set(Math.cos(a) * 0.72, 0.65 + (i % 3) * 0.35, Math.sin(a) * 0.72);
+      lightningGroup.add(spark);
     }
     lightningGroup.visible = false;
     riderGroup.add(lightningGroup);
@@ -205,52 +207,89 @@ export const MeshFactory = {
 
   createHorse() {
     const horse = new THREE.Group();
-    const coatMat = new THREE.MeshStandardMaterial({ color: 0x6b3e26, roughness: 0.78 });
-    const maneMat = new THREE.MeshStandardMaterial({ color: 0x221814, roughness: 0.85 });
-    const saddleMat = new THREE.MeshStandardMaterial({ color: 0x8f2424, roughness: 0.65 });
+    const coatMat = new THREE.MeshStandardMaterial({ color: 0x5c341f, roughness: 0.72 });
+    const maneMat = new THREE.MeshStandardMaterial({ color: 0x1b1410, roughness: 0.85 });
+    const saddleMat = new THREE.MeshStandardMaterial({ color: 0x8b1e24, roughness: 0.58 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85, roughness: 0.25 });
+    const hoofMat = new THREE.MeshStandardMaterial({ color: 0x222226, roughness: 0.8 });
 
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.68, 1.75), coatMat);
-    torso.position.set(0, 0.96, 0);
+    // Sculpted Rounded Barrel Torso + Chest + Haunches
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.38, 1.05, 8, 14), coatMat);
+    torso.rotation.x = Math.PI / 2;
+    torso.position.set(0, 0.94, 0.02);
     torso.castShadow = true;
     horse.add(torso);
 
-    const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.14, 0.65), saddleMat);
-    saddle.position.set(0, 1.32, -0.05);
+    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.41, 12, 10), coatMat);
+    chest.position.set(0, 0.96, 0.56);
+    chest.castShadow = true;
+    horse.add(chest);
+
+    const haunch = new THREE.Mesh(new THREE.SphereGeometry(0.4, 12, 10), coatMat);
+    haunch.position.set(0, 0.95, -0.52);
+    haunch.castShadow = true;
+    horse.add(haunch);
+
+    // Curved War Saddle + Golden Trim
+    const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.14, 0.62), saddleMat);
+    saddle.position.set(0, 1.27, -0.02);
     horse.add(saddle);
 
-    const neck = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.7, 0.42), coatMat);
-    neck.position.set(0, 1.42, 0.78);
-    neck.rotation.x = 0.42;
+    const saddleTrim = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.06, 0.66), goldMat);
+    saddleTrim.position.set(0, 1.22, -0.02);
+    horse.add(saddleTrim);
+
+    // Arched Neck & Sculpted Head/Muzzle/Ears
+    const neck = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.58, 6, 10), coatMat);
+    neck.position.set(0, 1.38, 0.74);
+    neck.rotation.x = 0.48;
     neck.castShadow = true;
     horse.add(neck);
 
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.56), coatMat);
-    head.position.set(0, 1.74, 1.08);
-    head.rotation.x = 0.25;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.42), coatMat);
+    head.position.set(0, 1.72, 1.02);
+    head.rotation.x = 0.32;
     head.castShadow = true;
     horse.add(head);
 
-    const mane = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.68, 0.18), maneMat);
-    mane.position.set(0, 1.5, 0.65);
-    mane.rotation.x = 0.42;
+    const muzzle = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.28), coatMat);
+    muzzle.position.set(0, 1.6, 1.26);
+    muzzle.rotation.x = 0.42;
+    horse.add(muzzle);
+
+    for (const ex of [-0.09, 0.09]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.16, 5), coatMat);
+      ear.position.set(ex, 1.9, 0.94);
+      horse.add(ear);
+    }
+
+    const mane = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.66, 0.18), maneMat);
+    mane.position.set(0, 1.48, 0.62);
+    mane.rotation.x = 0.48;
     horse.add(mane);
 
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.62, 0.16), maneMat);
-    tail.position.set(0, 0.92, -0.98);
-    tail.rotation.x = -0.35;
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.78, 7), maneMat);
+    tail.position.set(0, 0.78, -0.96);
+    tail.rotation.x = -0.45;
     horse.add(tail);
 
-    const legGeo = new THREE.CylinderGeometry(0.09, 0.075, 0.74, 7);
-    for (const [lx, ly, lz] of [
-      [-0.24, 0.37, 0.62],
-      [0.24, 0.37, 0.62],
-      [-0.24, 0.37, -0.62],
-      [0.24, 0.37, -0.62],
+    // 4 Jointed Legs + Hooves
+    const legGeo = new THREE.CylinderGeometry(0.085, 0.065, 0.72, 8);
+    const hoofGeo = new THREE.CylinderGeometry(0.075, 0.08, 0.12, 8);
+    for (const [lx, lz] of [
+      [-0.23, 0.56],
+      [0.23, 0.56],
+      [-0.23, -0.56],
+      [0.23, -0.56],
     ]) {
       const leg = new THREE.Mesh(legGeo, coatMat);
-      leg.position.set(lx, ly, lz);
+      leg.position.set(lx, 0.42, lz);
       leg.castShadow = true;
       horse.add(leg);
+
+      const hoof = new THREE.Mesh(hoofGeo, hoofMat);
+      hoof.position.set(lx, 0.06, lz);
+      horse.add(hoof);
     }
 
     return horse;

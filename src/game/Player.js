@@ -111,7 +111,7 @@ export class Player {
     if (data.mounted) {
       this.mounted = true;
       this.horseGroup.visible = true;
-      this.riderGroup.position.y = 1.18;
+      this.riderGroup.position.y = 0.84;
     }
     this.mesh.position.set(this.x, 0, this.z);
   }
@@ -216,7 +216,7 @@ export class Player {
     if (this.dead) return;
     this.mounted = !this.mounted;
     this.horseGroup.visible = this.mounted;
-    this.riderGroup.position.y = this.mounted ? 1.18 : 0;
+    this.riderGroup.position.y = this.mounted ? 0.84 : 0;
     soundFX.playAura();
     this.vfx.spawnShockwave(this.x, this.z, 0xf5c542, 2.0);
     this.vfx.spawnFloatingText(
@@ -955,12 +955,26 @@ export class Player {
     if (this.gltfInst) {
       if (this.swingAnimTimer > 0 || this.whirlAnimTimer > 0) {
         this.gltfInst.playAnim('attack');
+      } else if (this.mounted) {
+        this.gltfInst.playAnim('idle');
       } else if (this.isMovingFrame || this.keys.has('KeyW') || this.keys.has('KeyA') || this.keys.has('KeyS') || this.keys.has('KeyD') || this.keys.has('ArrowUp') || this.keys.has('ArrowDown') || this.keys.has('ArrowLeft') || this.keys.has('ArrowRight')) {
         this.gltfInst.playAnim('walk');
       } else {
         this.gltfInst.playAnim('idle');
       }
       this.gltfInst.mixer.update(dt);
+
+      // Pose Knight legs seated astride the saddle when mounted
+      if (this.mounted && this.gltfParts) {
+        if (this.gltfParts.upperLegL) {
+          this.gltfParts.upperLegL.rotation.x = -0.95;
+          this.gltfParts.upperLegL.rotation.z = -0.45;
+        }
+        if (this.gltfParts.upperLegR) {
+          this.gltfParts.upperLegR.rotation.x = -0.95;
+          this.gltfParts.upperLegR.rotation.z = 0.45;
+        }
+      }
     }
 
     if (this.whirlAnimTimer > 0) {
