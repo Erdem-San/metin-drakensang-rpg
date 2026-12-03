@@ -53,14 +53,55 @@ export class World {
     this.scene.add(sun);
   }
 
+  createGroundTexture(baseHex, speckHex1, speckHex2, repeatX = 16, repeatY = 16, isStone = false) {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, 128, 128);
+
+    if (isStone) {
+      ctx.strokeStyle = speckHex1;
+      ctx.lineWidth = 2;
+      for (let y = 0; y < 128; y += 32) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(128, y);
+        ctx.stroke();
+        const offset = (y / 32) % 2 === 0 ? 0 : 16;
+        for (let x = offset; x < 128; x += 32) {
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x, y + 32);
+          ctx.stroke();
+        }
+      }
+    }
+
+    for (let i = 0; i < 240; i++) {
+      ctx.fillStyle = i % 2 === 0 ? speckHex1 : speckHex2;
+      ctx.globalAlpha = 0.25;
+      ctx.fillRect(Math.random() * 124, Math.random() * 124, 3 + Math.random() * 4, 3 + Math.random() * 4);
+    }
+    ctx.globalAlpha = 1;
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+    return tex;
+  }
+
   buildTerrain() {
     const farmW = MAP_BOUNDS.maxX - MAP_BOUNDS.minX + 24;
     const farmD = MAP_BOUNDS.maxZ - MAP_BOUNDS.minZ + 24;
     const cx = (MAP_BOUNDS.minX + MAP_BOUNDS.maxX) / 2;
     const cz = (MAP_BOUNDS.minZ + MAP_BOUNDS.maxZ) / 2;
 
+    const farmTex = this.createGroundTexture('#3c5a31', '#2d4724', '#507241', 28, 18);
     const farmMat = new THREE.MeshStandardMaterial({
-      color: 0x3f5d34,
+      map: farmTex,
       roughness: 0.94,
       metalness: 0.02,
     });
@@ -72,9 +113,10 @@ export class World {
     this.groundMeshes.push(farmMesh);
 
     // Region 2: Yeşil Ork Vadisi (x: 40..84)
+    const midTex = this.createGroundTexture('#2d4d25', '#1f3819', '#416936', 12, 16);
     const midFloor = new THREE.Mesh(
       new THREE.PlaneGeometry(44, farmD - 10),
-      new THREE.MeshStandardMaterial({ color: 0x315229, roughness: 0.95 })
+      new THREE.MeshStandardMaterial({ map: midTex, roughness: 0.95 })
     );
     midFloor.rotation.x = -Math.PI / 2;
     midFloor.position.set(62, 0.006, 0);
@@ -83,9 +125,10 @@ export class World {
     this.groundMeshes.push(midFloor);
 
     // Region 3: Buzul Geçidi (x: 84..126)
+    const iceTex = this.createGroundTexture('#688a9e', '#4f6f82', '#9ac0d4', 12, 16);
     const iceFloor = new THREE.Mesh(
       new THREE.PlaneGeometry(42, farmD - 10),
-      new THREE.MeshStandardMaterial({ color: 0x5c7c8f, roughness: 0.72 })
+      new THREE.MeshStandardMaterial({ map: iceTex, roughness: 0.65 })
     );
     iceFloor.rotation.x = -Math.PI / 2;
     iceFloor.position.set(105, 0.007, 0);
@@ -94,9 +137,10 @@ export class World {
     this.groundMeshes.push(iceFloor);
 
     // Region 4: Karanlık Zirve (x: 126..188)
+    const darkTex = this.createGroundTexture('#2c222b', '#1b131a', '#4a2b38', 14, 16);
     const highFloor = new THREE.Mesh(
       new THREE.PlaneGeometry(62, farmD - 10),
-      new THREE.MeshStandardMaterial({ color: 0x2b222a, roughness: 0.95 })
+      new THREE.MeshStandardMaterial({ map: darkTex, roughness: 0.95 })
     );
     highFloor.rotation.x = -Math.PI / 2;
     highFloor.position.set(157, 0.008, 0);
@@ -105,7 +149,8 @@ export class World {
     this.groundMeshes.push(highFloor);
 
     // Dirt Road
-    const dirtMat = new THREE.MeshStandardMaterial({ color: 0x6a533c, roughness: 0.96 });
+    const dirtTex = this.createGroundTexture('#6b533b', '#523e2b', '#82674c', 36, 2);
+    const dirtMat = new THREE.MeshStandardMaterial({ map: dirtTex, roughness: 0.96 });
     const road = new THREE.Mesh(new THREE.PlaneGeometry(176, 5.2), dirtMat);
     road.rotation.x = -Math.PI / 2;
     road.position.set(80, 0.012, 0);
@@ -119,8 +164,9 @@ export class World {
     const townCx = (SAFE_ZONE.minX + SAFE_ZONE.maxX) / 2;
     const townCz = (SAFE_ZONE.minZ + SAFE_ZONE.maxZ) / 2;
 
+    const stoneTex = this.createGroundTexture('#6f747d', '#494d54', '#8b919c', 6, 8, true);
     const stoneMat = new THREE.MeshStandardMaterial({
-      color: 0x6b7078,
+      map: stoneTex,
       roughness: 0.85,
       metalness: 0.08,
     });

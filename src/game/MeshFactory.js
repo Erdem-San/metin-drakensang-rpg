@@ -465,6 +465,39 @@ export const MeshFactory = {
     return { root, gltfInst, stunGroup };
   },
 
+  createPortal(colorHex = 0x9b30ff) {
+    const root = new THREE.Group();
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(1.5, 0.16, 10, 32),
+      new THREE.MeshStandardMaterial({
+        color: colorHex,
+        emissive: colorHex,
+        emissiveIntensity: 1.5,
+        metalness: 0.7,
+      })
+    );
+    ring.position.y = 1.7;
+    root.add(ring);
+
+    const core = new THREE.Mesh(
+      new THREE.CircleGeometry(1.38, 24),
+      new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.45,
+        side: THREE.DoubleSide,
+      })
+    );
+    core.position.y = 1.7;
+    root.add(core);
+
+    const light = new THREE.PointLight(colorHex, 2.5, 12);
+    light.position.set(0, 2.0, 0);
+    root.add(light);
+
+    return { root, ring, core };
+  },
+
   createLootMesh(type) {
     const root = new THREE.Group();
 
