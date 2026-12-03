@@ -25,7 +25,11 @@ import { Minimap } from './game/Minimap.js';
 import { QuestSystem } from './game/QuestSystem.js';
 import { SaveSystem } from './game/SaveSystem.js';
 import { MeshFactory } from './game/MeshFactory.js';
+import { modelLoader } from './game/ModelLoader.js';
 import { soundFX } from './game/SoundFX.js';
+
+// Preload all CC0 KayKit .glb 3D character models before building world & entities
+await modelLoader.preloadAll();
 
 const canvas = document.getElementById('game-canvas');
 const overlayEl = document.getElementById('world-overlay');
@@ -852,10 +856,12 @@ function renderInventoryUI() {
     if (eqItem) {
       const tpl = ITEM_TEMPLATES[eqItem.templateId];
       slotEl.draggable = true;
+      if (tpl.mythic) slotEl.classList.add('mythic-slot');
+      else if (tpl.rare) slotEl.classList.add('rare-slot');
       slotEl.innerHTML = `
         <span class="slot-lvl">${tpl.upgradeable ? `+${eqItem.level}` : ''}</span>
         <span class="slot-icon">${tpl.icon}</span>
-        <span class="slot-label ${tpl.mythic ? 'mythic-text' : tpl.rare ? 'rare-text' : ''}">${tpl.name}</span>
+        <span class="slot-label">${tpl.name}</span>
       `;
       slotEl.addEventListener('mouseenter', (e) => showItemTooltip(eqItem, e, true));
       slotEl.addEventListener('mousemove', moveItemTooltip);
@@ -1227,10 +1233,21 @@ function renderShopUI() {
 }
 
 // Sync Live 3D Character Preview in Equipment Panel
-function syncCharacterPreview(time) {
+function syncCharacterPreview(time, dt = 0.016) {
   if (invPanel.classList.contains('hidden')) return;
   previewWarrior.root.rotation.y = time * 0.65;
+  if (previewWarrior.gltfInst) previewWarrior.gltfInst.mixer.update(dt);
   previewWarrior.armorMat.copy(player.armorMat);
+  if (previewWarrior.gltfInst && player.gltfInst) {
+    for (let i = 0; i < previewWarrior.gltfInst.materials.length; i++) {
+      const pm = previewWarrior.gltfInst.materials[i];
+      const sm = player.gltfInst.materials[i];
+      if (pm && sm && pm.emissive && sm.emissive) {
+        pm.emissive.copy(sm.emissive);
+        pm.emissiveIntensity = sm.emissiveIntensity;
+      }
+    }
+  }
   previewWarrior.shieldGroup.visible = player.shieldGroup.visible;
   previewWarrior.shieldMat.copy(player.shieldMat);
   previewWarrior.helmetMesh.visible = player.helmetMesh.visible;
@@ -1408,7 +1425,7 @@ function animate(now) {
     updateGroundMoveFromClient(lastPointerClient.x, lastPointerClient.y, false);
   }
 
-  world.update(time);
+  world.update(time, dt);
   player.update(dt, time, enemies, lootSystem, {
     onOpenNpc: openNpcOrPortal,
   });
@@ -1421,7 +1438,7 @@ function animate(now) {
   camera.lookAt(player.x, 0.8, player.z);
 
   renderer.render(scene, camera);
-  syncCharacterPreview(time);
+  syncCharacterPreview(time, dt);
   updateHUD(dt);
   minimap.render(player, world, enemies);
 }

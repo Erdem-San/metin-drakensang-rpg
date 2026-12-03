@@ -24,6 +24,7 @@ export class World {
     this.dungeonPortal = null;
     this.dungeonExitPortals = {}; // dungeonId -> portal obj
     this.torchLights = [];
+    this.npcMixers = [];
 
     this.buildLighting();
     this.buildTerrain();
@@ -333,7 +334,8 @@ export class World {
   }
 
   buildBlacksmith() {
-    const { root } = MeshFactory.createBlacksmith();
+    const { root, gltfInst } = MeshFactory.createBlacksmith();
+    if (gltfInst) this.npcMixers.push(gltfInst.mixer);
     root.position.set(BLACKSMITH_POS.x, 0, BLACKSMITH_POS.z);
     root.rotation.y = Math.PI * 0.35;
     root.traverse((obj) => {
@@ -350,7 +352,9 @@ export class World {
       bodyColor: 0x22684d,
       accentColor: 0xe6b843,
       ringColor: 0x45e8b0,
+      modelKey: 'mage',
     });
+    if (itemNpc.gltfInst) this.npcMixers.push(itemNpc.gltfInst.mixer);
     itemNpc.root.position.set(ITEM_SHOP_POS.x, 0, ITEM_SHOP_POS.z);
     itemNpc.root.rotation.y = Math.PI * 0.15;
     itemNpc.root.traverse((obj) => {
@@ -364,7 +368,9 @@ export class World {
       bodyColor: 0x45346e,
       accentColor: 0xc2cad8,
       ringColor: 0xa685ff,
+      modelKey: 'knight',
     });
+    if (armorNpc.gltfInst) this.npcMixers.push(armorNpc.gltfInst.mixer);
     armorNpc.root.position.set(ARMOR_SHOP_POS.x, 0, ARMOR_SHOP_POS.z);
     armorNpc.root.rotation.y = Math.PI * 0.55;
     armorNpc.root.traverse((obj) => {
@@ -379,7 +385,9 @@ export class World {
       bodyColor: 0x381d52,
       accentColor: 0xc77dff,
       ringColor: 0xb15cff,
+      modelKey: 'rogue',
     });
+    if (dgNpc.gltfInst) this.npcMixers.push(dgNpc.gltfInst.mixer);
     dgNpc.root.position.set(DUNGEON_NPC_POS.x, 0, DUNGEON_NPC_POS.z);
     dgNpc.root.rotation.y = -Math.PI * 0.35;
     dgNpc.root.traverse((obj) => {
@@ -390,10 +398,11 @@ export class World {
     this.dungeonNpc = { name: 'Zindan Bekçisi', x: DUNGEON_NPC_POS.x, z: DUNGEON_NPC_POS.z, mesh: dgNpc.root };
   }
 
-  update(time) {
+  update(time, dt = 0.016) {
     for (let i = 0; i < this.torchLights.length; i++) {
       this.torchLights[i].intensity = 1.7 + Math.sin(time * 8 + i * 2) * 0.22;
     }
+    for (const m of this.npcMixers) m.update(dt);
     if (this.dungeonPortal) this.dungeonPortal.ring.rotation.z = time * 1.4;
     for (const p of Object.values(this.dungeonExitPortals)) {
       p.ring.rotation.z = -time * 1.4;

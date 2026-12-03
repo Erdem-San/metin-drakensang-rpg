@@ -56,6 +56,7 @@ export class Player {
     this.mesh = warrior.root;
     this.riderGroup = warrior.riderGroup;
     this.horseGroup = warrior.horseGroup;
+    this.gltfInst = warrior.gltfInst;
     this.armorMat = warrior.armorMat;
     this.helmetMesh = warrior.helmetMesh;
     this.helmetMat = warrior.helmetMat;
@@ -71,6 +72,7 @@ export class Player {
     this.lightBeams = warrior.lightBeams;
     this.beamMat = warrior.beamMat;
     this.lightningGroup = warrior.lightningGroup;
+    this.isMovingFrame = false;
 
     this.mesh.position.set(this.x, 0, this.z);
     this.mesh.rotation.y = this.yaw;
@@ -617,6 +619,31 @@ export class Player {
       this.lightningGroup.scale.y = 0.8 + Math.random() * 0.45;
     }
 
+    // Subtle emissive rim tint on real 3D Knight GLB materials for +7/+8/+9 armor/helmet
+    if (this.gltfInst && this.gltfInst.materials) {
+      const armorLvl = Math.max(armor ? armor.level : 0, helmet ? helmet.level : 0);
+      const isMythicArmor = Boolean(
+        (armor && ITEM_TEMPLATES[armor.templateId]?.mythic) ||
+        (helmet && ITEM_TEMPLATES[helmet.templateId]?.mythic)
+      );
+      for (const m of this.gltfInst.materials) {
+        if (!m.emissive) continue;
+        if (armorLvl >= 9) {
+          m.emissive.setHex(isMythicArmor ? 0x0088aa : 0xaa3300);
+          m.emissiveIntensity = 0.25 + Math.sin(time * 6) * 0.08;
+        } else if (armorLvl === 8) {
+          m.emissive.setHex(0x883300);
+          m.emissiveIntensity = 0.18;
+        } else if (armorLvl === 7) {
+          m.emissive.setHex(0x2244aa);
+          m.emissiveIntensity = 0.16;
+        } else {
+          m.emissive.setHex(0x000000);
+          m.emissiveIntensity = 0;
+        }
+      }
+    }
+
     let armorBaseHex = 0x9b2226;
     if (armor) {
       if (armor.templateId === 'blue_steel_armor') armorBaseHex = 0x1c7ed6;
@@ -703,6 +730,7 @@ export class Player {
   }
 
   update(dt, time, enemies, lootSystem, callbacks) {
+    this.isMovingFrame = false;
     for (const k of Object.keys(this.cooldowns)) {
       if (this.cooldowns[k] > 0) this.cooldowns[k] = Math.max(0, this.cooldowns[k] - dt);
     }
@@ -712,6 +740,10 @@ export class Player {
 
     if (this.dead) {
       this.mesh.position.set(this.x, 0.35, this.z);
+      if (this.gltfInst) {
+        this.gltfInst.playAnim('death', true);
+        this.gltfInst.mixer.update(dt);
+      }
       this.updateGearVisuals(time);
       return;
     }
@@ -867,6 +899,7 @@ export class Player {
     const dz = tz - this.z;
     const dist = Math.hypot(dx, dz);
     if (dist < 0.01) return;
+    this.isMovingFrame = true;
     const step = Math.min(dist, this.getMoveSpeed() * dt);
     const nx = this.x + (dx / dist) * step;
     const nz = this.z + (dz / dist) * step;
@@ -878,6 +911,17 @@ export class Player {
 
   syncVisuals(dt, time) {
     this.mesh.position.set(this.x, 0, this.z);
+
+    if (this.gltfInst) {
+      if (this.swingAnimTimer > 0 || this.whirlAnimTimer > 0) {
+        this.gltfInst.playAnim('attack');
+      } else if (this.isMovingFrame || this.keys.has('KeyW') || this.keys.has('KeyA') || this.keys.has('KeyS') || this.keys.has('KeyD') || this.keys.has('ArrowUp') || this.keys.has('ArrowDown') || this.keys.has('ArrowLeft') || this.keys.has('ArrowRight')) {
+        this.gltfInst.playAnim('walk');
+      } else {
+        this.gltfInst.playAnim('idle');
+      }
+      this.gltfInst.mixer.update(dt);
+    }
 
     if (this.whirlAnimTimer > 0) {
       this.whirlAnimTimer = Math.max(0, this.whirlAnimTimer - dt);

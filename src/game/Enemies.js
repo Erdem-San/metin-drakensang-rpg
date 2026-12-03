@@ -143,9 +143,9 @@ class Monster {
     this.kbTimer = 0;
     this.summonTimer = 5.5;
 
-    const { root, armPivot, stunGroup } = MeshFactory.createMonster(kind, this.spec.scale);
+    const { root, gltfInst, stunGroup } = MeshFactory.createMonster(kind, this.spec.scale);
     this.mesh = root;
-    this.armPivot = armPivot;
+    this.gltfInst = gltfInst;
     this.stunGroup = stunGroup;
     this.mesh.position.set(this.x, 0, this.z);
     this.tagMesh(this.mesh);
@@ -275,6 +275,7 @@ class Monster {
       }
     }
 
+    let isMoving = false;
     if (shouldChase) {
       if (distToPlayer <= this.spec.attackRange) {
         this.yaw = Math.atan2(dxP, dzP);
@@ -284,6 +285,7 @@ class Monster {
           player.takeDamage(this.spec.attack);
         }
       } else {
+        isMoving = true;
         const speed = this.spec.moveSpeed;
         const next = this.clampSafeAndBounds(
           this.x + (dxP / distToPlayer) * speed * dt,
@@ -298,6 +300,7 @@ class Monster {
       const dzS = this.spawnZ - this.z;
       const dS = Math.hypot(dxS, dzS);
       if (dS > 0.25) {
+        isMoving = true;
         const step = Math.min(dS, this.spec.moveSpeed * 0.85 * dt);
         this.x += (dxS / dS) * step;
         this.z += (dzS / dS) * step;
@@ -307,10 +310,13 @@ class Monster {
 
     if (this.swingAnim > 0) {
       this.swingAnim = Math.max(0, this.swingAnim - dt);
-      const t = 1 - this.swingAnim / 0.25;
-      this.armPivot.rotation.x = Math.sin(t * Math.PI) * 1.1;
-    } else {
-      this.armPivot.rotation.x = 0;
+    }
+
+    if (this.gltfInst) {
+      if (this.swingAnim > 0) this.gltfInst.playAnim('attack');
+      else if (isMoving) this.gltfInst.playAnim('walk');
+      else this.gltfInst.playAnim('idle');
+      this.gltfInst.mixer.update(dt);
     }
 
     this.mesh.position.set(this.x, 0, this.z);
