@@ -70,7 +70,6 @@ export class Player {
     this.bladeMat = warrior.bladeMat;
     this.mythicSwordDecor = warrior.mythicSwordDecor;
     this.swordLight = warrior.swordLight;
-    this.havaSparks = warrior.havaSparks;
     this.weaponAuraSparks = warrior.weaponAuraSparks;
     this.weaponAuraMat = warrior.weaponAuraMat;
     this.lightBeams = warrior.lightBeams;
@@ -522,9 +521,16 @@ export class Player {
     if (this.dead || this.invulnTimer > 0) return;
     if (!this.inDungeon && isInsideSafeZone(this.x, this.z)) return;
     const def = this.getDefense();
-    const mitigation = def / (def + 115 + attackerLevel * 3);
-    const minFactor = isBoss ? 0.35 : 0.18;
-    const reduced = Math.max(2, Math.round(amount * Math.max(minFactor, 1 - mitigation)));
+    // Standard ARPG Defense + Level Difference Scaling:
+    // High DEF (475) absorbs ~55-75% damage; stripping gear (90 DEF) leaves you taking ~3x-5x more damage!
+    const refScale = 60 + attackerLevel * 6;
+    const mitigation = def / (def + refScale);
+    const levelDiff = attackerLevel - this.level;
+    const levelMult =
+      levelDiff > 0
+        ? 1 + Math.min(1.5, levelDiff * 0.04)
+        : Math.max(0.55, 1 + levelDiff * 0.02);
+    const reduced = Math.max(3, Math.round(amount * (1 - mitigation) * levelMult));
     this.hp = Math.max(0, this.hp - reduced);
     this.vfx.spawnFloatingText(this.x, 2.0, this.z, `-${reduced}`, 'player-hit');
 
@@ -674,14 +680,8 @@ export class Player {
       time
     );
 
-    // Toggle real Knight.glb Sword, Shield & Helmet nodes + subtle static tint (+7 Green, +8 Purple, +9 Blue)
+    // Toggle Knight.glb Shield & Helmet (built-in GLB swords stay hidden; sleek custom blade used instead)
     if (this.gltfParts) {
-      const wepTpl = weapon ? ITEM_TEMPLATES[weapon.templateId] : null;
-      const is2H = Boolean(wepTpl && wepTpl.twoHanded);
-      if (this.gltfParts.sword1H) this.gltfParts.sword1H.visible = Boolean(weapon && !is2H);
-      if (this.gltfParts.sword2H) this.gltfParts.sword2H.visible = Boolean(weapon && is2H);
-      if (this.gltfParts.swordOffhand) this.gltfParts.swordOffhand.visible = false;
-
       const isHighShield = Boolean(shield && (shield.templateId === 'falcon_shield' || shield.templateId === 'titan_shield'));
       if (this.gltfParts.shieldRect) this.gltfParts.shieldRect.visible = Boolean(shield && !isHighShield);
       if (this.gltfParts.shieldSpike) this.gltfParts.shieldSpike.visible = Boolean(shield && isHighShield);
@@ -693,13 +693,13 @@ export class Player {
           if (o.isMesh && o.material && o.material.emissive) {
             if (lvl >= 9) {
               o.material.emissive.setHex(0x2563eb);
-              o.material.emissiveIntensity = 0.24;
+              o.material.emissiveIntensity = 0.22;
             } else if (lvl === 8) {
               o.material.emissive.setHex(0x7c3aed);
-              o.material.emissiveIntensity = 0.19;
+              o.material.emissiveIntensity = 0.18;
             } else if (lvl === 7) {
               o.material.emissive.setHex(0x16a34a);
-              o.material.emissiveIntensity = 0.15;
+              o.material.emissiveIntensity = 0.14;
             } else {
               o.material.emissive.setHex(0x000000);
               o.material.emissiveIntensity = 0;
@@ -708,8 +708,6 @@ export class Player {
         });
       };
 
-      const activeSwordNode = is2H ? this.gltfParts.sword2H : this.gltfParts.sword1H;
-      applyStaticNodeTint(activeSwordNode, weapon ? weapon.level : 0);
       applyStaticNodeTint(isHighShield ? this.gltfParts.shieldSpike : this.gltfParts.shieldRect, shield ? shield.level : 0);
       applyStaticNodeTint(this.gltfParts.helmet, helmet ? helmet.level : 0);
     }
@@ -744,12 +742,39 @@ export class Player {
       this.applyTierGlow(this.helmetMat, helmet.level, helmHex, Boolean(helmTpl?.mythic), time);
     }
 
+    // Sleek Sword Visuals: Hava Kilici turns the sword blade itself glowing BLUE; +7/+8/+9 adds static tint + sparkle dots!
     this.swordPivot.visible = Boolean(weapon);
-    this.havaSparks.visible = Boolean(weapon && this.auraTimer > 0);
-    if (this.havaSparks.visible) this.havaSparks.rotation.z = time * 8;
-
-    // Weapon +7/+8/+9 Sparkle Dots (+7 Green, +8 Purple, +9 Blue) - no blinding point light!
     const wLvl = weapon ? weapon.level || 0 : 0;
+    if (weapon) {
+      const tpl = ITEM_TEMPLATES[weapon.templateId];
+      const is2H = Boolean(tpl && tpl.twoHanded);
+      const isMythic = Boolean(tpl && tpl.mythic);
+      this.bladeGroup.scale.set(is2H ? 1.25 : 1, 1, is2H ? 1.38 : 1);
+      this.mythicSwordDecor.visible = isMythic;
+
+      if (this.auraTimer > 0) {
+        this.bladeMat.color.setHex(0x38bdf8);
+        this.bladeMat.emissive.setHex(0x0284c7);
+        this.bladeMat.emissiveIntensity = 0.95;
+      } else if (wLvl >= 9) {
+        this.bladeMat.color.setHex(0xdce6f2);
+        this.bladeMat.emissive.setHex(0x2563eb);
+        this.bladeMat.emissiveIntensity = 0.25;
+      } else if (wLvl === 8) {
+        this.bladeMat.color.setHex(0xdce6f2);
+        this.bladeMat.emissive.setHex(0x7c3aed);
+        this.bladeMat.emissiveIntensity = 0.2;
+      } else if (wLvl === 7) {
+        this.bladeMat.color.setHex(0xdce6f2);
+        this.bladeMat.emissive.setHex(0x16a34a);
+        this.bladeMat.emissiveIntensity = 0.16;
+      } else {
+        this.bladeMat.color.setHex(0xdce6f2);
+        this.bladeMat.emissive.setHex(0x000000);
+        this.bladeMat.emissiveIntensity = 0;
+      }
+    }
+
     if (this.weaponAuraSparks && this.weaponAuraMat) {
       this.weaponAuraSparks.visible = Boolean(weapon && wLvl >= 7);
       if (this.weaponAuraSparks.visible) {

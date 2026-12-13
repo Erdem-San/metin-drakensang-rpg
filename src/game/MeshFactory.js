@@ -66,8 +66,8 @@ export const MeshFactory = {
         upperLegL: getNode('upperleg.l'),
         upperLegR: getNode('upperleg.r'),
       };
-      // Hide extra offhand/duplicate shields by default
-      for (const k of ['sword2H', 'swordOffhand', 'shieldRect', 'shieldSpike', 'shieldRound', 'shieldBadge']) {
+      // Hide ALL built-in Knight.glb swords & extra shields so no ugly dark stick appears
+      for (const k of ['sword1H', 'sword2H', 'swordOffhand', 'shieldRect', 'shieldSpike', 'shieldRound', 'shieldBadge']) {
         if (gltfParts[k]) gltfParts[k].visible = false;
       }
     } else {
@@ -95,44 +95,66 @@ export const MeshFactory = {
       riderGroup.add(shieldGroup);
     }
 
-    // Sword Light & Sparks (attached to Knight's real right hand slot if available!)
+    // Sleek Tapered Fantasy Sword attached cleanly to handslot.r (no leftover dark stick!)
     const swordPivot = new THREE.Group();
     const bladeMat = new THREE.MeshStandardMaterial({
-      color: 0xd9e2ec,
-      metalness: 0.88,
-      roughness: 0.18,
+      color: 0xdce6f2,
+      metalness: 0.85,
+      roughness: 0.2,
       emissive: 0x000000,
       emissiveIntensity: 0,
     });
     const bladeGroup = new THREE.Group();
-    const mythicSwordDecor = new THREE.Group();
-    mythicSwordDecor.visible = false;
+    const hilt = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.035, 0.035, 0.24, 8),
+      new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.8 })
+    );
+    hilt.rotation.x = Math.PI / 2;
+    hilt.position.z = 0.08;
+    const guard = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.05, 0.07),
+      new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85, roughness: 0.25 })
+    );
+    guard.position.z = 0.22;
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.03, 1.05), bladeMat);
+    blade.position.z = 0.76;
+    blade.castShadow = true;
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.22, 4), bladeMat);
+    tip.rotation.x = Math.PI / 2;
+    tip.rotation.y = Math.PI / 4;
+    tip.position.z = 1.38;
+    bladeGroup.add(hilt, guard, blade, tip);
 
+    const mythicSwordDecor = new THREE.Group();
+    const wingMat = new THREE.MeshStandardMaterial({
+      color: 0x38d9a9,
+      metalness: 0.85,
+      roughness: 0.2,
+    });
+    const wingL = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.3, 4), wingMat);
+    wingL.position.set(-0.15, 0.02, 0.3);
+    wingL.rotation.z = 0.85;
+    wingL.rotation.x = Math.PI / 2;
+    const wingR = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.3, 4), wingMat);
+    wingR.position.set(0.15, 0.02, 0.3);
+    wingR.rotation.z = -0.85;
+    wingR.rotation.x = Math.PI / 2;
+    mythicSwordDecor.add(wingL, wingR);
+    mythicSwordDecor.visible = false;
+    bladeGroup.add(mythicSwordDecor);
+
+    swordPivot.add(bladeGroup);
     if (gltfParts && gltfParts.handR) {
+      swordPivot.position.set(0, 0.04, 0.02);
+      swordPivot.rotation.set(-Math.PI / 2, 0, 0);
       gltfParts.handR.add(swordPivot);
     } else {
       swordPivot.position.set(0.5, 1.05, 0.14);
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.035, 1.15), bladeMat);
-      blade.position.z = 0.84;
-      bladeGroup.add(blade);
-      swordPivot.add(bladeGroup);
       riderGroup.add(swordPivot);
     }
 
     const swordLight = new THREE.PointLight(0x00e5ff, 0, 6);
-    swordLight.position.set(0, 0.4, 0.4);
     swordPivot.add(swordLight);
-
-    // Hava Kilici orbiting cyan aura sparks
-    const havaSparks = new THREE.Group();
-    const sparkMat = new THREE.MeshBasicMaterial({ color: 0x5cf4ff });
-    for (let i = 0; i < 4; i++) {
-      const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), sparkMat);
-      sp.position.set(0, 0.25 + i * 0.22, 0);
-      havaSparks.add(sp);
-    }
-    havaSparks.visible = false;
-    swordPivot.add(havaSparks);
 
     // +7/+8/+9 Orbiting Sparkle Dots around character (no flashing/neon rings!)
     const lightBeams = new THREE.Group();
@@ -221,7 +243,6 @@ export const MeshFactory = {
       bladeMat,
       mythicSwordDecor,
       swordLight,
-      havaSparks,
       weaponAuraSparks,
       weaponAuraMat,
       lightBeams,
@@ -589,9 +610,9 @@ export const MeshFactory = {
       modelKey = 'barbarian';
       tintColor = kind === 'boss_orc' ? 0x992222 : 0x3f8f38;
       ringColor = kind === 'boss_orc' ? 0xff4d6d : 0x76d94c;
-    } else if (kind === 'ice_golem' || kind === 'boss_ice') {
+    } else if (kind === 'ice_golem' || kind === 'boss_ice_golem') {
       modelKey = 'skel_warrior';
-      tintColor = 0x5ce1ff;
+      tintColor = kind === 'boss_ice_golem' ? 0x00b4d8 : 0x5ce1ff;
       ringColor = 0x3bc9db;
     } else if (kind === 'dark_knight' || kind === 'dungeon_guard') {
       modelKey = 'skel_warrior';

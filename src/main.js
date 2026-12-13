@@ -322,8 +322,9 @@ function renderQuickBar() {
   dynamicSkillsEl.innerHTML = '';
   quickBarOrder.forEach((entry, idx) => {
     const [kind, id] = entry.split(':');
-    const btn = document.createElement('button');
-    btn.type = 'button';
+    const btn = document.createElement('div');
+    btn.setAttribute('role', 'button');
+    btn.tabIndex = 0;
     btn.className = 'skill-slot';
     btn.draggable = true;
 
@@ -1269,9 +1270,6 @@ function syncCharacterPreview(time, dt = 0.016) {
   if (previewWarrior.weaponAuraSparks && player.weaponAuraSparks) {
     previewWarrior.weaponAuraSparks.visible = player.weaponAuraSparks.visible;
     previewWarrior.weaponAuraMat.copy(player.weaponAuraMat);
-  }
-  if (previewWarrior.havaSparks && player.havaSparks) {
-    previewWarrior.havaSparks.visible = player.havaSparks.visible;
   }
   previewWarrior.lightningGroup.visible = player.lightningGroup.visible;
   previewRenderer.render(previewScene, previewCam);
