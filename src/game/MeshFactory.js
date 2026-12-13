@@ -111,19 +111,10 @@ export const MeshFactory = {
     const mythicSwordDecor = new THREE.Group();
     mythicSwordDecor.visible = false;
 
-    if (gltfParts) {
-      if (gltfParts.handR) {
-        gltfParts.handR.add(swordPivot);
-      } else {
-        swordPivot.position.set(-0.38, 0.86, 0.22);
-        riderGroup.add(swordPivot);
-      }
+    if (gltfParts && gltfParts.handR) {
+      gltfParts.handR.add(swordPivot);
     } else {
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.03, 1.05), bladeMat);
-      blade.position.z = 0.76;
-      bladeGroup.add(blade);
-      swordPivot.add(bladeGroup);
-      swordPivot.position.set(0.5, 1.05, 0.14);
+      swordPivot.position.set(-0.38, 0.86, 0.22);
       riderGroup.add(swordPivot);
     }
 
