@@ -208,6 +208,7 @@ const networkSync = new NetworkSync(scene, overlayEl, camera, vfx, enemies, show
 
 player.onEnemyDamageCallback = (payload) => networkSync.sendEnemyHit(payload);
 player.onActionVfxCallback = (kind, payload) => networkSync.sendActionVfx(kind, payload, player.currentDungeonId);
+enemies.onMinionsSpawned = (minions) => networkSync.sendSpawnMinions(minions);
 
 networkSync.onPartyKillCredit = (msg) => {
   if ((msg.dungeonId || null) !== (player.currentDungeonId || null)) return;

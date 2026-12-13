@@ -337,7 +337,7 @@ function mmorpgLocalServerPlugin() {
               return;
             }
 
-            if (msg.type === 'player_vfx' || msg.type === 'enemy_hit' || msg.type === 'enemy_sync') {
+            if (msg.type === 'player_vfx' || msg.type === 'enemy_hit' || msg.type === 'enemy_sync' || msg.type === 'spawn_minions') {
               broadcastAll({ ...msg, fromClientId: clientId }, clientId);
               return;
             }

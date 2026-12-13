@@ -366,6 +366,7 @@ export class EnemyManager {
     this.lootSystem = lootSystem;
     this.onToast = onToast;
     this.onKillCallback = onKillCallback;
+    this.onMinionsSpawned = null;
 
     this.metins = METIN_SPAWNS.map((s) => new MetinStone(scene, s, this));
     this.monsters = MONSTER_SPAWNS.map(
@@ -470,32 +471,55 @@ export class EnemyManager {
     return best;
   }
 
+  spawnRemoteMinions(list) {
+    if (!Array.isArray(list) || list.length === 0) return;
+    for (const m of list) {
+      if (this.getByUid(m.uid)) continue;
+      const minion = new Monster(this.scene, m.kind, m.x, m.z, true, this, m.dungeonId || null, m.uid);
+      this.monsters.push(minion);
+      this.byUid.set(minion.uid, minion);
+      this.vfx.spawnShockwave(m.x, m.z, m.shockColor || 0xe03131, 2.2);
+    }
+  }
+
   spawnMetinWave(metin) {
     this.vfx.spawnShockwave(metin.x, metin.z, metin.tierSpec.emissiveColor, 2.8);
     this.vfx.spawnFloatingText(metin.x, 3.1, metin.z, 'Muhafızlar Çağrıldı!', 'stun-hit');
 
     const kind = metin.tierSpec.spawnKind || 'skeleton';
+    const spawned = [];
+    const stamp = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     for (let i = 0; i < 2; i++) {
       const angle = Math.random() * Math.PI * 2;
       const sx = metin.dungeonId
         ? metin.x + Math.cos(angle) * 2.5
         : Math.max(SAFE_ZONE.maxX + 1.5, metin.x + Math.cos(angle) * 2.8);
       const sz = metin.z + Math.sin(angle) * 2.5;
-      const minion = new Monster(this.scene, kind, sx, sz, true, this, metin.dungeonId);
+      const uid = `min_${stamp}_${i}`;
+      const minion = new Monster(this.scene, kind, sx, sz, true, this, metin.dungeonId, uid);
       this.monsters.push(minion);
+      this.byUid.set(minion.uid, minion);
+      spawned.push({ uid, kind, x: sx, z: sz, dungeonId: metin.dungeonId || null, shockColor: metin.tierSpec.emissiveColor });
     }
+    if (this.onMinionsSpawned) this.onMinionsSpawned(spawned);
   }
 
   spawnBossMinions(boss) {
     this.vfx.spawnShockwave(boss.x, boss.z, 0xff0055, 3.2);
     this.vfx.spawnFloatingText(boss.x, 4.0, boss.z, 'Zindan Muhafızları Çağrıldı!', 'stun-hit');
+    const spawned = [];
+    const stamp = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     for (let i = 0; i < 2; i++) {
       const a = Math.random() * Math.PI * 2;
       const sx = boss.x + Math.cos(a) * 2.6;
       const sz = boss.z + Math.sin(a) * 2.6;
-      const minion = new Monster(this.scene, 'skeleton', sx, sz, true, this, boss.dungeonId);
+      const uid = `min_${stamp}_${i}`;
+      const minion = new Monster(this.scene, 'skeleton', sx, sz, true, this, boss.dungeonId, uid);
       this.monsters.push(minion);
+      this.byUid.set(minion.uid, minion);
+      spawned.push({ uid, kind: 'skeleton', x: sx, z: sz, dungeonId: boss.dungeonId || null, shockColor: 0xff0055 });
     }
+    if (this.onMinionsSpawned) this.onMinionsSpawned(spawned);
   }
 
   update(dt, time, player) {

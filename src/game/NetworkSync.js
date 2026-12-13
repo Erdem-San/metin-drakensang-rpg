@@ -156,6 +156,11 @@ export class NetworkSync {
       return;
     }
 
+    if (msg.type === 'spawn_minions') {
+      this.enemies.spawnRemoteMinions(msg.minions);
+      return;
+    }
+
     if (msg.type === 'enemy_sync') {
       if (!this.isHostSyncLeader() && msg.items) {
         this.enemies.applySyncSnapshot(msg.items, this.activeCharacter?.dungeonId || null);
@@ -366,6 +371,10 @@ export class NetworkSync {
 
   sendEnemyHit(payload) {
     this.send({ type: 'enemy_hit', ...payload });
+  }
+
+  sendSpawnMinions(minions) {
+    this.send({ type: 'spawn_minions', minions });
   }
 
   sendActionVfx(kind, payload, dungeonId) {
