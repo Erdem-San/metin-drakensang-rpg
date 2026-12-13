@@ -1402,7 +1402,7 @@ function updateHUD(dt) {
     if (!e.alive) continue;
     activeUids.add(e.uid);
     const bar = ensureEnemyHpBar(e);
-    const height = e.type === 'metin' ? 3.4 : e.spec?.isBoss ? 3.8 : 2.15;
+    const height = e.type === 'metin' ? 3.5 : e.spec?.isBoss ? 5.8 : 2.15;
     projVec.set(e.x, height, e.z).project(camera);
     const px = (projVec.x * 0.5 + 0.5) * w;
     const py = (-projVec.y * 0.5 + 0.5) * h;

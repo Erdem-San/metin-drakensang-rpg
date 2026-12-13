@@ -56,6 +56,7 @@ export class Player {
     this.mesh = warrior.root;
     this.riderGroup = warrior.riderGroup;
     this.horseGroup = warrior.horseGroup;
+    this.horseLegs = warrior.horseLegs || [];
     this.gltfInst = warrior.gltfInst;
     this.gltfParts = warrior.gltfParts;
     this.armorMat = warrior.armorMat;
@@ -625,30 +626,38 @@ export class Player {
       this.lightningGroup.scale.y = 0.8 + Math.random() * 0.45;
     }
 
-    // Strong Metin2 / Knight Online +7/+8/+9 Armor & Helmet Emissive Glow
+    // Subtle static tint by +7/+8/+9 level (no flashing/neon! +7 Green, +8 Purple, +9 Blue)
     if (this.gltfInst && this.gltfInst.materials) {
       const armorLvl = Math.max(armor ? armor.level : 0, helmet ? helmet.level : 0, shield ? shield.level : 0);
-      const isMythicArmor = Boolean(
-        (armor && ITEM_TEMPLATES[armor.templateId]?.mythic) ||
-        (helmet && ITEM_TEMPLATES[helmet.templateId]?.mythic) ||
-        (shield && ITEM_TEMPLATES[shield.templateId]?.mythic)
-      );
       for (const m of this.gltfInst.materials) {
         if (!m.emissive) continue;
         if (armorLvl >= 9) {
-          m.emissive.setHex(isMythicArmor ? 0x00d9ff : 0xff7b00);
-          m.emissiveIntensity = 0.85 + Math.sin(time * 6) * 0.25;
+          m.emissive.setHex(0x2563eb);
+          m.emissiveIntensity = 0.2;
         } else if (armorLvl === 8) {
-          m.emissive.setHex(0xff5500);
-          m.emissiveIntensity = 0.62;
+          m.emissive.setHex(0x7c3aed);
+          m.emissiveIntensity = 0.17;
         } else if (armorLvl === 7) {
-          m.emissive.setHex(0x3b82f6);
-          m.emissiveIntensity = 0.48;
+          m.emissive.setHex(0x16a34a);
+          m.emissiveIntensity = 0.14;
         } else {
           m.emissive.setHex(0x000000);
           m.emissiveIntensity = 0;
         }
       }
+    }
+
+    // Orbiting Sparkle Dots color (+7 Green, +8 Purple, +9 Blue)
+    this.lightBeams.visible = maxGearLevel >= 7;
+    if (this.lightBeams.visible) {
+      this.lightBeams.rotation.y = time * 1.6;
+      this.beamMat.color.setHex(maxGearLevel >= 9 ? 0x3b82f6 : maxGearLevel === 8 ? 0xa855f7 : 0x22c55e);
+      this.beamMat.opacity = 0.85;
+    }
+
+    this.lightningGroup.visible = hasMythicHigh;
+    if (hasMythicHigh) {
+      this.lightningGroup.rotation.y = -time * 2.8;
     }
 
     let armorBaseHex = 0x9b2226;
@@ -665,43 +674,44 @@ export class Player {
       time
     );
 
-    // Toggle real Knight.glb Sword, Shield & Helmet nodes + apply glow!
+    // Toggle real Knight.glb Sword, Shield & Helmet nodes + subtle static tint (+7 Green, +8 Purple, +9 Blue)
     if (this.gltfParts) {
       const wepTpl = weapon ? ITEM_TEMPLATES[weapon.templateId] : null;
       const is2H = Boolean(wepTpl && wepTpl.twoHanded);
       if (this.gltfParts.sword1H) this.gltfParts.sword1H.visible = Boolean(weapon && !is2H);
       if (this.gltfParts.sword2H) this.gltfParts.sword2H.visible = Boolean(weapon && is2H);
+      if (this.gltfParts.swordOffhand) this.gltfParts.swordOffhand.visible = false;
 
       const isHighShield = Boolean(shield && (shield.templateId === 'falcon_shield' || shield.templateId === 'titan_shield'));
       if (this.gltfParts.shieldRect) this.gltfParts.shieldRect.visible = Boolean(shield && !isHighShield);
       if (this.gltfParts.shieldSpike) this.gltfParts.shieldSpike.visible = Boolean(shield && isHighShield);
       if (this.gltfParts.helmet) this.gltfParts.helmet.visible = Boolean(helmet);
 
-      const activeSwordNode = is2H ? this.gltfParts.sword2H : this.gltfParts.sword1H;
-      if (activeSwordNode) {
-        const wLvl = weapon ? weapon.level : 0;
-        const isMythicW = Boolean(wepTpl?.mythic);
-        activeSwordNode.traverse((o) => {
+      const applyStaticNodeTint = (node, lvl) => {
+        if (!node) return;
+        node.traverse((o) => {
           if (o.isMesh && o.material && o.material.emissive) {
-            if (this.auraTimer > 0) {
-              o.material.emissive.setHex(0x00e5ff);
-              o.material.emissiveIntensity = 1.6 + Math.sin(time * 10) * 0.25;
-            } else if (wLvl >= 9) {
-              o.material.emissive.setHex(isMythicW ? 0x00e5ff : 0xff5500);
-              o.material.emissiveIntensity = 1.2 + Math.sin(time * 7) * 0.25;
-            } else if (wLvl === 8) {
-              o.material.emissive.setHex(0xff6a00);
-              o.material.emissiveIntensity = 0.85;
-            } else if (wLvl === 7) {
-              o.material.emissive.setHex(0x4c6ef5);
-              o.material.emissiveIntensity = 0.65;
+            if (lvl >= 9) {
+              o.material.emissive.setHex(0x2563eb);
+              o.material.emissiveIntensity = 0.24;
+            } else if (lvl === 8) {
+              o.material.emissive.setHex(0x7c3aed);
+              o.material.emissiveIntensity = 0.19;
+            } else if (lvl === 7) {
+              o.material.emissive.setHex(0x16a34a);
+              o.material.emissiveIntensity = 0.15;
             } else {
               o.material.emissive.setHex(0x000000);
               o.material.emissiveIntensity = 0;
             }
           }
         });
-      }
+      };
+
+      const activeSwordNode = is2H ? this.gltfParts.sword2H : this.gltfParts.sword1H;
+      applyStaticNodeTint(activeSwordNode, weapon ? weapon.level : 0);
+      applyStaticNodeTint(isHighShield ? this.gltfParts.shieldSpike : this.gltfParts.shieldRect, shield ? shield.level : 0);
+      applyStaticNodeTint(this.gltfParts.helmet, helmet ? helmet.level : 0);
     }
 
     this.shieldGroup.visible = Boolean(shield && !this.gltfParts);
@@ -738,54 +748,16 @@ export class Player {
     this.havaSparks.visible = Boolean(weapon && this.auraTimer > 0);
     if (this.havaSparks.visible) this.havaSparks.rotation.z = time * 8;
 
-    // Weapon +7/+8/+9 Sparkle Aura (always stays visible even when Hava Kilici is active!)
+    // Weapon +7/+8/+9 Sparkle Dots (+7 Green, +8 Purple, +9 Blue) - no blinding point light!
     const wLvl = weapon ? weapon.level || 0 : 0;
-    const isMythicW = Boolean(weapon && ITEM_TEMPLATES[weapon.templateId]?.mythic);
     if (this.weaponAuraSparks && this.weaponAuraMat) {
       this.weaponAuraSparks.visible = Boolean(weapon && wLvl >= 7);
       if (this.weaponAuraSparks.visible) {
-        this.weaponAuraSparks.rotation.y = -time * 5;
-        this.weaponAuraMat.color.setHex(
-          wLvl >= 9 ? (isMythicW ? 0xffd43b : 0xff3b3b) : wLvl === 8 ? 0xff7b00 : 0x4dabf7
-        );
+        this.weaponAuraSparks.rotation.y = -time * 4.5;
+        this.weaponAuraMat.color.setHex(wLvl >= 9 ? 0x3b82f6 : wLvl === 8 ? 0xa855f7 : 0x22c55e);
       }
     }
-
-    if (weapon) {
-      const tpl = ITEM_TEMPLATES[weapon.templateId];
-      const is2H = Boolean(tpl && tpl.twoHanded);
-      const isMythic = Boolean(tpl && tpl.mythic);
-      this.bladeGroup.scale.set(is2H ? 1.35 : isMythic ? 1.2 : 1, 1, is2H ? 1.48 : isMythic ? 1.25 : 1);
-      this.mythicSwordDecor.visible = isMythic;
-
-      if (this.auraTimer > 0) {
-        this.bladeMat.color.setHex(0xb8fcff);
-        this.bladeMat.emissive.setHex(0x00e5ff);
-        this.bladeMat.emissiveIntensity = 2.2 + Math.sin(time * 10) * 0.25;
-        this.swordLight.color.setHex(0x00e5ff);
-        this.swordLight.intensity = 2.6;
-      } else {
-        const bladeHex = isMythic ? 0x99f6ff : tpl?.rare ? 0xffd8a8 : 0xd9e2ec;
-        this.applyTierGlow(this.bladeMat, weapon.level, bladeHex, isMythic, time);
-        if (weapon.level >= 9) {
-          this.swordLight.color.setHex(isMythic ? 0x00f0ff : 0xffaa22);
-          this.swordLight.intensity = 2.2;
-        } else if (weapon.level === 8) {
-          this.swordLight.color.setHex(0xff7722);
-          this.swordLight.intensity = 1.4;
-        } else if (weapon.level === 7) {
-          this.swordLight.color.setHex(0x6b7cff);
-          this.swordLight.intensity = 1.05;
-        } else if (isMythic) {
-          this.swordLight.color.setHex(0x3bc9db);
-          this.swordLight.intensity = 0.9;
-        } else {
-          this.swordLight.intensity = 0;
-        }
-      }
-    } else {
-      this.swordLight.intensity = 0;
-    }
+    this.swordLight.intensity = 0;
   }
 
   update(dt, time, enemies, lootSystem, callbacks) {
@@ -803,7 +775,32 @@ export class Player {
         this.gltfInst.playAnim('death', true);
         this.gltfInst.mixer.update(dt);
       }
-      this.updateGearVisuals(time);
+      // Horse Gallop / Walk Leg Animation
+    if (this.mounted && this.horseLegs.length === 4) {
+      const movingNow =
+        this.isMovingFrame ||
+        this.keys.has('KeyW') ||
+        this.keys.has('KeyA') ||
+        this.keys.has('KeyS') ||
+        this.keys.has('KeyD') ||
+        this.keys.has('ArrowUp') ||
+        this.keys.has('ArrowDown') ||
+        this.keys.has('ArrowLeft') ||
+        this.keys.has('ArrowRight');
+      if (movingNow) {
+        const swing = Math.sin(time * 15) * 0.65;
+        this.horseLegs[0].rotation.x = swing;
+        this.horseLegs[1].rotation.x = -swing;
+        this.horseLegs[2].rotation.x = -swing;
+        this.horseLegs[3].rotation.x = swing;
+        this.horseGroup.position.y = Math.abs(Math.sin(time * 15)) * 0.08;
+      } else {
+        for (const leg of this.horseLegs) leg.rotation.x = 0;
+        this.horseGroup.position.y = 0;
+      }
+    }
+
+    this.updateGearVisuals(time);
       return;
     }
 
@@ -1009,6 +1006,31 @@ export class Player {
         this.swordPivot.rotation.set(0.35 * Math.sin(t * Math.PI), 0.9 - t * 1.9, 0);
       } else {
         this.swordPivot.rotation.set(-0.18 + Math.sin(time * 3.5) * 0.04, 0.25, 0);
+      }
+    }
+
+    // Horse Gallop / Walk Leg Animation
+    if (this.mounted && this.horseLegs.length === 4) {
+      const movingNow =
+        this.isMovingFrame ||
+        this.keys.has('KeyW') ||
+        this.keys.has('KeyA') ||
+        this.keys.has('KeyS') ||
+        this.keys.has('KeyD') ||
+        this.keys.has('ArrowUp') ||
+        this.keys.has('ArrowDown') ||
+        this.keys.has('ArrowLeft') ||
+        this.keys.has('ArrowRight');
+      if (movingNow) {
+        const swing = Math.sin(time * 15) * 0.65;
+        this.horseLegs[0].rotation.x = swing;
+        this.horseLegs[1].rotation.x = -swing;
+        this.horseLegs[2].rotation.x = -swing;
+        this.horseLegs[3].rotation.x = swing;
+        this.horseGroup.position.y = Math.abs(Math.sin(time * 15)) * 0.08;
+      } else {
+        for (const leg of this.horseLegs) leg.rotation.x = 0;
+        this.horseGroup.position.y = 0;
       }
     }
 

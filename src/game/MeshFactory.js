@@ -134,56 +134,59 @@ export const MeshFactory = {
     havaSparks.visible = false;
     swordPivot.add(havaSparks);
 
-    // +7/+8/+9 Soft Ground & Body Aura Ring + Orbiting Armor Sparkles
+    // +7/+8/+9 Orbiting Sparkle Dots around character (no flashing/neon rings!)
     const lightBeams = new THREE.Group();
     const beamMat = new THREE.MeshBasicMaterial({
-      color: 0xffd43b,
+      color: 0x3b82f6,
       transparent: true,
-      opacity: 0.6,
-      side: THREE.DoubleSide,
+      opacity: 0.85,
     });
-    const auraRing1 = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.92, 32), beamMat);
-    auraRing1.rotation.x = -Math.PI / 2;
-    auraRing1.position.y = 0.06;
-    const auraRing2 = new THREE.Mesh(new THREE.TorusGeometry(0.65, 0.032, 8, 32), beamMat);
-    auraRing2.rotation.x = Math.PI / 2;
-    auraRing2.position.y = 0.92;
-    const armorSparkles = new THREE.Group();
-    for (let i = 0; i < 8; i++) {
-      const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.06, 0), beamMat);
-      const a = (i / 8) * Math.PI * 2;
-      sp.position.set(Math.cos(a) * 0.72, 0.4 + (i % 4) * 0.35, Math.sin(a) * 0.72);
-      armorSparkles.add(sp);
+    const redSparkMat = new THREE.MeshBasicMaterial({
+      color: 0xff3b3b,
+      transparent: true,
+      opacity: 0.9,
+    });
+    for (let i = 0; i < 10; i++) {
+      const sp = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.055, 0),
+        i % 3 === 0 ? redSparkMat : beamMat
+      );
+      const a = (i / 10) * Math.PI * 2;
+      sp.position.set(Math.cos(a) * 0.76, 0.35 + (i % 5) * 0.32, Math.sin(a) * 0.76);
+      lightBeams.add(sp);
     }
-    lightBeams.add(auraRing1, auraRing2, armorSparkles);
     lightBeams.visible = false;
     riderGroup.add(lightBeams);
 
-    // Weapon +7/+8/+9 Sparkle Aura (distinct from Hava Kilici cyan sparks)
-    const weaponAuraMat = new THREE.MeshBasicMaterial({ color: 0xffd43b });
+    // Weapon +7/+8/+9 Sparkle Dots (Green +7, Purple +8, Blue +9 + Red accents)
+    const weaponAuraMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6 });
     const weaponAuraSparks = new THREE.Group();
-    for (let i = 0; i < 5; i++) {
-      const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), weaponAuraMat);
-      const a = (i / 5) * Math.PI * 2;
-      sp.position.set(Math.cos(a) * 0.14, 0.3 + i * 0.18, Math.sin(a) * 0.14);
+    for (let i = 0; i < 6; i++) {
+      const sp = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.05, 0),
+        i % 2 === 0 ? redSparkMat : weaponAuraMat
+      );
+      const a = (i / 6) * Math.PI * 2;
+      sp.position.set(Math.cos(a) * 0.16, 0.28 + i * 0.16, Math.sin(a) * 0.16);
       weaponAuraSparks.add(sp);
     }
     weaponAuraSparks.visible = false;
     swordPivot.add(weaponAuraSparks);
 
-    // Mythic +7/+8/+9 Orbiting Electric Spark Orbs
+    // Mythic +7/+8/+9 Orbiting Electric Spark Orbs (subtle red + cyan/gold dots)
     const lightningGroup = new THREE.Group();
-    const boltMat = new THREE.MeshBasicMaterial({ color: 0x66f7ff });
+    const boltMat = new THREE.MeshBasicMaterial({ color: 0xff4d4d });
     for (let i = 0; i < 6; i++) {
-      const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), boltMat);
+      const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), boltMat);
       const a = (i / 6) * Math.PI * 2;
-      spark.position.set(Math.cos(a) * 0.78, 0.65 + (i % 3) * 0.35, Math.sin(a) * 0.78);
+      spark.position.set(Math.cos(a) * 0.82, 0.6 + (i % 3) * 0.38, Math.sin(a) * 0.82);
       lightningGroup.add(spark);
     }
     lightningGroup.visible = false;
     riderGroup.add(lightningGroup);
 
-    const horseGroup = this.createHorse();
+    const { horse, horseLegs } = this.createHorse();
+    const horseGroup = horse;
     horseGroup.visible = false;
     root.add(horseGroup);
 
@@ -204,6 +207,7 @@ export const MeshFactory = {
       root,
       riderGroup,
       horseGroup,
+      horseLegs,
       gltfInst,
       gltfParts,
       armorMat,
@@ -294,7 +298,8 @@ export const MeshFactory = {
     tail.rotation.x = -0.45;
     horse.add(tail);
 
-    // 4 Jointed Legs + Hooves
+    // 4 Jointed Legs Pivoted at Hip Height for Gallop/Walk Animation
+    const horseLegs = [];
     const legGeo = new THREE.CylinderGeometry(0.085, 0.065, 0.72, 8);
     const hoofGeo = new THREE.CylinderGeometry(0.075, 0.08, 0.12, 8);
     for (const [lx, lz] of [
@@ -303,17 +308,23 @@ export const MeshFactory = {
       [-0.23, -0.56],
       [0.23, -0.56],
     ]) {
+      const legPivot = new THREE.Group();
+      legPivot.position.set(lx, 0.78, lz);
+
       const leg = new THREE.Mesh(legGeo, coatMat);
-      leg.position.set(lx, 0.42, lz);
+      leg.position.y = -0.36;
       leg.castShadow = true;
-      horse.add(leg);
+      legPivot.add(leg);
 
       const hoof = new THREE.Mesh(hoofGeo, hoofMat);
-      hoof.position.set(lx, 0.06, lz);
-      horse.add(hoof);
+      hoof.position.y = -0.72;
+      legPivot.add(hoof);
+
+      horse.add(legPivot);
+      horseLegs.push(legPivot);
     }
 
-    return horse;
+    return { horse, horseLegs };
   },
 
   createNpc({ bodyColor, accentColor, ringColor, modelKey = 'mage' }) {
