@@ -18,6 +18,8 @@ export class NetworkSync {
     this.roster = [];
     this.party = null;
     this.clan = null;
+    this.stalls = new Map(); // ownerClientId -> { data, mesh, labelEl }
+    this.activeTrade = null;
     this.chatLog = [];
 
     this.onRosterChange = null;
@@ -27,6 +29,15 @@ export class NetworkSync {
     this.onPartyInviteReceived = null;
     this.onClanInviteReceived = null;
     this.onPartyKillCredit = null;
+    this.onTradeInviteReceived = null;
+    this.onTradeState = null;
+    this.onTradeComplete = null;
+    this.onTradeCancelled = null;
+    this.onStallsChange = null;
+    this.onStallClick = null;
+    this.onStallBought = null;
+    this.onStallSold = null;
+    this.onStallRefund = null;
 
     this.sendTimer = 0;
     this.enemySyncTimer = 0;
@@ -193,6 +204,50 @@ export class NetworkSync {
       this.chatLog.push(msg);
       if (this.chatLog.length > 40) this.chatLog.shift();
       if (this.onChatMessage) this.onChatMessage(msg);
+      return;
+    }
+
+    if (msg.type === 'trade_invite_received') {
+      if (this.onTradeInviteReceived) this.onTradeInviteReceived(msg);
+      return;
+    }
+
+    if (msg.type === 'trade_state') {
+      this.activeTrade = msg.trade;
+      if (this.onTradeState) this.onTradeState(msg.trade);
+      return;
+    }
+
+    if (msg.type === 'trade_complete') {
+      this.activeTrade = null;
+      if (this.onTradeComplete) this.onTradeComplete(msg);
+      return;
+    }
+
+    if (msg.type === 'trade_cancelled') {
+      this.activeTrade = null;
+      if (this.onTradeCancelled) this.onTradeCancelled(msg);
+      return;
+    }
+
+    if (msg.type === 'stalls_snapshot') {
+      this.syncStalls(msg.stalls || []);
+      if (this.onStallsChange) this.onStallsChange(Array.from(this.stalls.values()).map((s) => s.data));
+      return;
+    }
+
+    if (msg.type === 'stall_bought') {
+      if (this.onStallBought) this.onStallBought(msg);
+      return;
+    }
+
+    if (msg.type === 'stall_sold') {
+      if (this.onStallSold) this.onStallSold(msg);
+      return;
+    }
+
+    if (msg.type === 'stall_closed_refund') {
+      if (this.onStallRefund) this.onStallRefund(msg.items || []);
     }
   }
 
@@ -287,9 +342,9 @@ export class NetworkSync {
         if (gp.mainWeapon) gp.mainWeapon.visible = Boolean(st.hasWeapon);
         if (gp.offWeapon) gp.offWeapon.visible = Boolean(st.hasWeapon);
       } else if (st.classId === 'mage') {
-        if (gp.staff2H) gp.staff2H.visible = Boolean(st.hasWeapon && !st.hasShield);
-        if (gp.wand1H) gp.wand1H.visible = Boolean(st.hasWeapon && st.hasShield);
-        if (gp.spellbookOpen) gp.spellbookOpen.visible = Boolean(st.hasShield);
+        if (gp.staff2H) gp.staff2H.visible = Boolean(st.hasWeapon);
+        if (gp.wand1H) gp.wand1H.visible = false;
+        if (gp.spellbookOpen) gp.spellbookOpen.visible = false;
         if (gp.helmet) gp.helmet.visible = Boolean(st.hasHelmet);
       } else {
         if (gp.sword1H) gp.sword1H.visible = Boolean(st.hasWeapon && !st.is2H);
@@ -301,6 +356,12 @@ export class NetworkSync {
 
     rig.horseGroup.visible = Boolean(st.mounted);
     rig.riderGroup.position.y = st.mounted ? 0.84 : 0;
+    if (rig.mountRig && rig.mountRig.models) {
+      const mKind = st.mountKind || 'horse';
+      for (const [k, grp] of Object.entries(rig.mountRig.models)) {
+        grp.visible = k === mKind;
+      }
+    }
   }
 
   sendEnemyHit(payload) {
@@ -348,6 +409,80 @@ export class NetworkSync {
     this.send({ type: 'chat_message', channel, text: text.trim() });
   }
 
+  // Trade API
+  inviteToTrade(targetClientId) {
+    this.send({ type: 'trade_invite', targetClientId });
+  }
+
+  acceptTradeInvite(fromClientId) {
+    this.send({ type: 'trade_accept', fromClientId });
+  }
+
+  updateTradeOffer(tradeId, items, gold) {
+    this.send({ type: 'trade_update', tradeId, items, gold });
+  }
+
+  confirmTrade(tradeId) {
+    this.send({ type: 'trade_confirm', tradeId });
+  }
+
+  cancelTrade(tradeId) {
+    this.send({ type: 'trade_cancel', tradeId });
+  }
+
+  // Pazar / Stall API
+  openStall(title, items) {
+    this.send({ type: 'stall_open', title, items });
+  }
+
+  closeStall() {
+    this.send({ type: 'stall_close' });
+  }
+
+  buyFromStall(ownerClientId, listingId) {
+    this.send({ type: 'stall_buy', ownerClientId, listingId });
+  }
+
+  syncStalls(list) {
+    const nextIds = new Set(list.map((s) => s.ownerClientId));
+    for (const [id, entry] of this.stalls.entries()) {
+      if (!nextIds.has(id)) {
+        this.scene.remove(entry.mesh);
+        entry.labelEl.remove();
+        this.stalls.delete(id);
+      }
+    }
+    for (const st of list) {
+      let entry = this.stalls.get(st.ownerClientId);
+      if (!entry) {
+        const mesh = MeshFactory.createPazarMesh();
+        mesh.position.set(st.x, 0, st.z);
+        mesh.userData.stallOwnerId = st.ownerClientId;
+        mesh.traverse((c) => {
+          c.userData.stallOwnerId = st.ownerClientId;
+        });
+        this.scene.add(mesh);
+
+        const labelEl = document.createElement('div');
+        labelEl.className = 'npc-label pazar-label';
+        labelEl.style.pointerEvents = 'auto';
+        labelEl.style.cursor = 'pointer';
+        labelEl.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (this.onStallClick) this.onStallClick(st.ownerClientId);
+        });
+        this.overlayEl.appendChild(labelEl);
+
+        entry = { data: st, mesh, labelEl };
+        this.stalls.set(st.ownerClientId, entry);
+      } else {
+        entry.data = st;
+        entry.mesh.position.set(st.x, 0, st.z);
+      }
+      entry.labelEl.textContent = `🏪 ${st.title} (${st.ownerName} · ${st.items.length} eşya)`;
+    }
+  }
+
   update(dt, time, player, inventory) {
     if (!this.activeCharacter) return;
     this.activeCharacter.dungeonId = player.currentDungeonId || null;
@@ -370,6 +505,7 @@ export class NetworkSync {
           z: Math.round(player.z * 100) / 100,
           yaw: Math.round(player.yaw * 100) / 100,
           mounted: player.mounted,
+          mountKind: inventory.getEquippedMountKind(),
           stealth: player.stealthTimer > 0,
           dead: player.dead,
           moving: player.isMovingFrame,
@@ -443,6 +579,26 @@ export class NetworkSync {
         entry.nameplateEl.style.display = 'block';
         entry.nameplateEl.style.left = `${px}px`;
         entry.nameplateEl.style.top = `${py}px`;
+      }
+    }
+
+    // Project 3D Pazar Stall Labels in Town
+    for (const entry of this.stalls.values()) {
+      if (player.inDungeon) {
+        entry.labelEl.style.display = 'none';
+        entry.mesh.visible = false;
+        continue;
+      }
+      entry.mesh.visible = true;
+      this.tmpVec.set(entry.data.x, 2.75, entry.data.z).project(this.camera);
+      const px = (this.tmpVec.x * 0.5 + 0.5) * w;
+      const py = (-this.tmpVec.y * 0.5 + 0.5) * h;
+      if (this.tmpVec.z >= 1 || px < -100 || px > w + 100 || py < -30 || py > h + 30) {
+        entry.labelEl.style.display = 'none';
+      } else {
+        entry.labelEl.style.display = 'block';
+        entry.labelEl.style.left = `${px}px`;
+        entry.labelEl.style.top = `${py}px`;
       }
     }
   }

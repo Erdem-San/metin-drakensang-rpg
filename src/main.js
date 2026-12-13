@@ -312,7 +312,7 @@ function enterGameWithCharacter(account, character) {
   AccountService.setSession(account.username, character.charId);
 
   const sd = character.saveData || {};
-  inventory.resetToStarter();
+  inventory.resetToStarter(false, character.classId);
   quests.reset();
   if (sd.inventory) inventory.deserialize(sd.inventory);
   if (sd.quests) quests.deserialize(sd.quests);
@@ -494,6 +494,7 @@ function renderSocialUI() {
         </div>
         <div class="social-row-actions">
           <button class="shop-buy-btn btn-p-inv" type="button" style="margin:0;">Parti Davet</button>
+          <button class="shop-buy-btn btn-t-inv" type="button" style="margin:0;">🤝 Ticaret</button>
           ${networkSync.clan ? `<button class="shop-buy-btn btn-c-inv" type="button" style="margin:0;">Klan Davet</button>` : ''}
           <button class="shop-buy-btn btn-tp-peer" type="button" style="margin:0;">Yanına Git</button>
         </div>
@@ -501,6 +502,10 @@ function renderSocialUI() {
       row.querySelector('.btn-p-inv').addEventListener('click', () => {
         networkSync.inviteToParty(p.clientId);
         showToast(`${p.name} oyuncusuna parti daveti gönderildi!`);
+      });
+      row.querySelector('.btn-t-inv').addEventListener('click', () => {
+        networkSync.inviteToTrade(p.clientId);
+        showToast(`${p.name} oyuncusuna ticaret isteği gönderildi!`);
       });
       const cBtn = row.querySelector('.btn-c-inv');
       if (cBtn) {
@@ -590,6 +595,11 @@ networkSync.onClanInviteReceived = (inv) => {
   inviteTextEl.textContent = `🏰 ${inv.fromName} seni [${inv.clanName}] KLANI'na davet ediyor!`;
   inviteModal.classList.remove('hidden');
 };
+networkSync.onTradeInviteReceived = (inv) => {
+  pendingInvite = { kind: 'trade', ...inv };
+  inviteTextEl.textContent = `🤝 ${inv.fromName} (Lv.${inv.fromLevel}) seninle TİCARET yapmak istiyor!`;
+  inviteModal.classList.remove('hidden');
+};
 
 document.getElementById('btn-invite-accept').addEventListener('click', () => {
   if (!pendingInvite) return;
@@ -597,9 +607,332 @@ document.getElementById('btn-invite-accept').addEventListener('click', () => {
     networkSync.acceptPartyInvite(pendingInvite.fromClientId);
   } else if (pendingInvite.kind === 'clan') {
     networkSync.acceptClanInvite(pendingInvite.clanName);
+  } else if (pendingInvite.kind === 'trade') {
+    networkSync.acceptTradeInvite(pendingInvite.fromClientId);
   }
   pendingInvite = null;
   inviteModal.classList.add('hidden');
+});
+
+// --- Player-to-Player Trade UI ---
+const tradeModal = document.getElementById('trade-modal');
+const tradeMyStatusEl = document.getElementById('trade-my-status');
+const tradePeerStatusEl = document.getElementById('trade-peer-status');
+const tradePeerNameEl = document.getElementById('trade-peer-name');
+const tradeMyOfferList = document.getElementById('trade-my-offer-list');
+const tradePeerOfferList = document.getElementById('trade-peer-offer-list');
+const tradePeerGoldEl = document.getElementById('trade-peer-gold');
+const tradeMyGoldInput = document.getElementById('trade-my-gold');
+const tradeBagPicker = document.getElementById('trade-bag-picker');
+let myTradeOfferItems = []; // [{ uid, templateId, level, count }]
+let myTradeOfferGold = 0;
+
+makeDraggable(tradeModal);
+
+function renderTradeModal() {
+  const tr = networkSync.activeTrade;
+  if (!tr) {
+    tradeModal.classList.add('hidden');
+    return;
+  }
+  tradeModal.classList.remove('hidden');
+  const amA = tr.aId === networkSync.clientId;
+  const myOffer = amA ? tr.aOffer : tr.bOffer;
+  const peerOffer = amA ? tr.bOffer : tr.aOffer;
+  tradePeerNameEl.textContent = amA ? tr.bName : tr.aName;
+  tradeMyStatusEl.textContent = myOffer.confirmed ? '✅ Onaylandı' : '⏳ Bekliyor';
+  tradePeerStatusEl.textContent = peerOffer.confirmed ? '✅ Onaylandı' : '⏳ Bekliyor';
+  tradePeerGoldEl.textContent = `${peerOffer.gold || 0}`;
+
+  tradeMyOfferList.innerHTML = '';
+  for (let i = 0; i < myTradeOfferItems.length; i++) {
+    const it = myTradeOfferItems[i];
+    const tpl = ITEM_TEMPLATES[it.templateId];
+    if (!tpl) continue;
+    const row = document.createElement('div');
+    row.className = 'social-row';
+    row.innerHTML = `<span>${tpl.icon} ${getItemDisplayName(it)} ${it.count > 1 ? `x${it.count}` : ''}</span><button class="hud-btn danger-btn" type="button" style="padding:2px 6px;">Çıkar</button>`;
+    row.querySelector('button').addEventListener('click', () => {
+      myTradeOfferItems.splice(i, 1);
+      networkSync.updateTradeOffer(tr.id, myTradeOfferItems, myTradeOfferGold);
+    });
+    tradeMyOfferList.appendChild(row);
+  }
+
+  tradePeerOfferList.innerHTML = '';
+  for (const it of peerOffer.items || []) {
+    const tpl = ITEM_TEMPLATES[it.templateId];
+    if (!tpl) continue;
+    const row = document.createElement('div');
+    row.className = 'social-row';
+    row.innerHTML = `<span>${tpl.icon} ${getItemDisplayName(it)} ${it.count > 1 ? `x${it.count}` : ''}</span>`;
+    tradePeerOfferList.appendChild(row);
+  }
+
+  tradeBagPicker.innerHTML = '';
+  for (let i = 0; i < inventory.bag.length; i++) {
+    const it = inventory.bag[i];
+    if (!it || myTradeOfferItems.some((o) => o.uid === it.uid)) continue;
+    const tpl = ITEM_TEMPLATES[it.templateId];
+    if (!tpl) continue;
+    const row = document.createElement('div');
+    row.className = 'social-row';
+    row.style.cursor = 'pointer';
+    row.innerHTML = `<span>${tpl.icon} ${getItemDisplayName(it)} ${it.count > 1 ? `x${it.count}` : ''}</span><span style="color:#74c0fc;font-size:11px;">+ Ekle</span>`;
+    row.addEventListener('click', () => {
+      if (myTradeOfferItems.length >= 12) return;
+      myTradeOfferItems.push({ ...it });
+      networkSync.updateTradeOffer(tr.id, myTradeOfferItems, myTradeOfferGold);
+    });
+    tradeBagPicker.appendChild(row);
+  }
+}
+
+networkSync.onTradeState = (tr) => {
+  if (tradeModal.classList.contains('hidden')) {
+    myTradeOfferItems = [];
+    myTradeOfferGold = 0;
+    tradeMyGoldInput.value = '0';
+  }
+  renderTradeModal();
+};
+
+networkSync.onTradeComplete = ({ give, receive }) => {
+  // Remove offered items & gold, add received items & gold
+  for (const it of give.items || []) {
+    inventory.removeItemByUid(it.uid, it.count || 1);
+  }
+  if (give.gold > 0) inventory.gold = Math.max(0, inventory.gold - give.gold);
+  for (const it of receive.items || []) {
+    inventory.addItem(it.templateId, it.level || 0, it.count || 1, true);
+  }
+  if (receive.gold > 0) inventory.gold += receive.gold;
+  inventory.notify();
+  myTradeOfferItems = [];
+  myTradeOfferGold = 0;
+  tradeModal.classList.add('hidden');
+  soundFX.playPickup();
+  showToast('🤝 Ticaret başarıyla tamamlandı!');
+  saveGameNow();
+};
+
+networkSync.onTradeCancelled = (msg) => {
+  myTradeOfferItems = [];
+  myTradeOfferGold = 0;
+  tradeModal.classList.add('hidden');
+  showToast(msg?.reason || 'Ticaret iptal edildi.');
+};
+
+document.getElementById('btn-trade-gold-set').addEventListener('click', () => {
+  const tr = networkSync.activeTrade;
+  if (!tr) return;
+  const val = Math.max(0, Math.min(inventory.gold, Math.floor(Number(tradeMyGoldInput.value) || 0)));
+  tradeMyGoldInput.value = `${val}`;
+  myTradeOfferGold = val;
+  networkSync.updateTradeOffer(tr.id, myTradeOfferItems, myTradeOfferGold);
+});
+document.getElementById('btn-trade-confirm').addEventListener('click', () => {
+  if (networkSync.activeTrade) networkSync.confirmTrade(networkSync.activeTrade.id);
+});
+const cancelTradeBtnFn = () => {
+  if (networkSync.activeTrade) networkSync.cancelTrade(networkSync.activeTrade.id);
+  tradeModal.classList.add('hidden');
+};
+document.getElementById('btn-trade-cancel').addEventListener('click', cancelTradeBtnFn);
+document.getElementById('btn-trade-close-x').addEventListener('click', cancelTradeBtnFn);
+
+// --- Player Stall / Pazar System (Metin2 & Knight Online) ---
+const stallSetupModal = document.getElementById('stall-setup-modal');
+const stallTitleInput = document.getElementById('stall-title-input');
+const stallPriceInput = document.getElementById('stall-price-input');
+const stallBagPicker = document.getElementById('stall-bag-picker');
+const stallDraftList = document.getElementById('stall-draft-list');
+const stallDraftCount = document.getElementById('stall-draft-count');
+const stallOpenList = document.getElementById('stall-open-list');
+const btnStallOpen = document.getElementById('btn-stall-open');
+const btnStallClose = document.getElementById('btn-stall-close');
+
+const stallBrowseModal = document.getElementById('stall-browse-modal');
+const stallBrowseTitle = document.getElementById('stall-browse-title');
+const stallBrowseOwner = document.getElementById('stall-browse-owner');
+const stallBrowseItems = document.getElementById('stall-browse-items');
+
+makeDraggable(stallSetupModal);
+makeDraggable(stallBrowseModal);
+
+let myStallDraft = []; // [{ item, price }]
+let myStallIsOpen = false;
+let currentBrowseOwnerId = null;
+
+function renderStallSetupUI() {
+  stallDraftCount.textContent = `${myStallDraft.length}`;
+  btnStallOpen.classList.toggle('hidden', myStallIsOpen);
+  btnStallClose.classList.toggle('hidden', !myStallIsOpen);
+
+  stallBagPicker.innerHTML = '';
+  if (!myStallIsOpen) {
+    for (let i = 0; i < inventory.bag.length; i++) {
+      const it = inventory.bag[i];
+      if (!it || myStallDraft.some((d) => d.item.uid === it.uid)) continue;
+      const tpl = ITEM_TEMPLATES[it.templateId];
+      if (!tpl) continue;
+      const row = document.createElement('div');
+      row.className = 'social-row';
+      row.style.cursor = 'pointer';
+      row.innerHTML = `<span>${tpl.icon} ${getItemDisplayName(it)} ${it.count > 1 ? `x${it.count}` : ''}</span><span style="color:#ffd43b;font-size:11px;">+ Koy</span>`;
+      row.addEventListener('click', () => {
+        if (myStallDraft.length >= 20) return;
+        const price = Math.max(1, Math.floor(Number(stallPriceInput.value) || 100));
+        myStallDraft.push({ item: { ...it }, price });
+        renderStallSetupUI();
+      });
+      stallBagPicker.appendChild(row);
+    }
+  }
+
+  stallDraftList.innerHTML = '';
+  for (let i = 0; i < myStallDraft.length; i++) {
+    const entry = myStallDraft[i];
+    const tpl = ITEM_TEMPLATES[entry.item.templateId];
+    if (!tpl) continue;
+    const row = document.createElement('div');
+    row.className = 'social-row';
+    row.innerHTML = `
+      <span>${tpl.icon} ${getItemDisplayName(entry.item)} · <strong class="gold-text">${entry.price} Altın</strong></span>
+      ${!myStallIsOpen ? `<button class="hud-btn danger-btn" type="button" style="padding:2px 6px;">Sil</button>` : ''}
+    `;
+    const delBtn = row.querySelector('button');
+    if (delBtn) {
+      delBtn.addEventListener('click', () => {
+        myStallDraft.splice(i, 1);
+        renderStallSetupUI();
+      });
+    }
+    stallDraftList.appendChild(row);
+  }
+
+  stallOpenList.innerHTML = '';
+  const allStalls = Array.from(networkSync.stalls.values()).map((s) => s.data);
+  if (allStalls.length === 0) {
+    stallOpenList.innerHTML = `<div class="modal-sub" style="text-align:left;">Şu an şehirde açık pazar yok.</div>`;
+  } else {
+    for (const st of allStalls) {
+      const row = document.createElement('div');
+      row.className = 'social-row';
+      row.innerHTML = `
+        <div><strong>🏪 ${st.title}</strong><div style="font-size:10.5px;color:var(--text-muted);">${st.ownerName} · ${st.items.length} eşya</div></div>
+        <button class="shop-buy-btn" type="button" style="margin:0;">Pazara Bak</button>
+      `;
+      row.querySelector('button').addEventListener('click', () => openStallBrowseModal(st.ownerClientId));
+      stallOpenList.appendChild(row);
+    }
+  }
+}
+
+function openStallBrowseModal(ownerClientId) {
+  const entry = networkSync.stalls.get(ownerClientId);
+  if (!entry) return;
+  const st = entry.data;
+  currentBrowseOwnerId = ownerClientId;
+  stallBrowseTitle.textContent = `🏪 ${st.title}`;
+  stallBrowseOwner.textContent = `Satıcı: ${st.ownerName} · ${st.items.length} eşya`;
+  stallBrowseItems.innerHTML = '';
+
+  for (const listing of st.items) {
+    const it = listing.item;
+    const tpl = ITEM_TEMPLATES[it.templateId];
+    if (!tpl) continue;
+    const card = document.createElement('div');
+    card.className = 'shop-card';
+    card.innerHTML = `
+      <div class="shop-card-top ${tpl.rare ? 'rare-text' : ''}"><span>${tpl.icon}</span><span>${getItemDisplayName(it)} ${it.count > 1 ? `x${it.count}` : ''}</span></div>
+      <div class="shop-card-stats">Fiyat: <strong class="gold-text">${listing.price} Altın</strong></div>
+      <button class="shop-buy-btn" type="button">Satın Al (${listing.price} Altın)</button>
+    `;
+    card.addEventListener('mouseenter', (e) => showItemTooltip(it, e, false));
+    card.addEventListener('mousemove', moveItemTooltip);
+    card.addEventListener('mouseleave', hideItemTooltip);
+    card.querySelector('button').addEventListener('click', () => {
+      if (inventory.gold < listing.price) {
+        showToast(`Yetersiz Altın! (${listing.price} Altın gerekir)`);
+        return;
+      }
+      networkSync.buyFromStall(ownerClientId, listing.listingId);
+    });
+    stallBrowseItems.appendChild(card);
+  }
+  stallBrowseModal.classList.remove('hidden');
+}
+
+btnStallOpen.addEventListener('click', () => {
+  if (player.inDungeon || !isInsideSafeZone(player.x, player.z)) {
+    showToast('Pazar sadece Güvenli Şehir içinde kurulabilir!');
+    return;
+  }
+  if (myStallDraft.length === 0) {
+    showToast('Pazara en az 1 eşya eklemelisin!');
+    return;
+  }
+  // Remove listed items from bag while on stall
+  for (const entry of myStallDraft) {
+    inventory.removeItemByUid(entry.item.uid, entry.item.count || 1);
+  }
+  myStallIsOpen = true;
+  const title = stallTitleInput.value.trim() || `${activeCharacter?.name || 'Oyuncu'} Pazarı`;
+  networkSync.openStall(title, myStallDraft);
+  renderStallSetupUI();
+  showToast(`🏪 Pazarın şehirde açıldı: ${title}`);
+  saveGameNow();
+});
+
+btnStallClose.addEventListener('click', () => {
+  networkSync.closeStall();
+  myStallIsOpen = false;
+  myStallDraft = [];
+  renderStallSetupUI();
+});
+
+networkSync.onStallClick = (ownerId) => openStallBrowseModal(ownerId);
+networkSync.onStallsChange = () => {
+  renderStallSetupUI();
+  if (!stallBrowseModal.classList.contains('hidden') && currentBrowseOwnerId) {
+    if (networkSync.stalls.has(currentBrowseOwnerId)) openStallBrowseModal(currentBrowseOwnerId);
+    else stallBrowseModal.classList.add('hidden');
+  }
+};
+networkSync.onStallBought = ({ item, price, sellerName }) => {
+  inventory.gold = Math.max(0, inventory.gold - price);
+  inventory.addItem(item.templateId, item.level || 0, item.count || 1, true);
+  inventory.notify();
+  soundFX.playPickup();
+  showToast(`${sellerName} pazarından ${getItemDisplayName(item)} aldın! (-${price} Altın)`);
+  saveGameNow();
+};
+networkSync.onStallSold = ({ listingId, item, price, buyerName }) => {
+  inventory.gold += price;
+  myStallDraft = myStallDraft.filter((d) => d.item.uid !== item.uid);
+  if (myStallDraft.length === 0) myStallIsOpen = false;
+  inventory.notify();
+  renderStallSetupUI();
+  soundFX.playPickup();
+  showToast(`💰 ${buyerName} pazarından ${getItemDisplayName(item)} aldı! (+${price} Altın)`);
+  saveGameNow();
+};
+networkSync.onStallRefund = (items) => {
+  for (const it of items) {
+    inventory.addItem(it.templateId, it.level || 0, it.count || 1, true);
+  }
+  inventory.notify();
+  myStallIsOpen = false;
+  myStallDraft = [];
+  renderStallSetupUI();
+  showToast('Pazar kapatıldı, satılmayan eşyalar çantana iade edildi.');
+  saveGameNow();
+};
+
+document.getElementById('btn-pazar').addEventListener('click', () => {
+  stallSetupModal.classList.toggle('hidden');
+  renderStallSetupUI();
 });
 document.getElementById('btn-invite-decline').addEventListener('click', () => {
   pendingInvite = null;
@@ -825,7 +1158,12 @@ function buildTooltipCardHtml(item, equippedRef, isRefCard = false) {
   const titleCls = tpl.mythic ? 'mythic-text' : tpl.rare ? 'rare-text' : '';
 
   let bodyHtml = '';
-  if (tpl.upgradeable || tpl.slot === 'consumable') {
+  if (tpl.weaponClass) {
+    const clsName = tpl.weaponClass === 'ninja' ? 'Ninja' : tpl.weaponClass === 'mage' ? 'Mage' : 'Savaşçı';
+    const clsOk = player.classId === tpl.weaponClass;
+    bodyHtml += `<div class="tt-req ${clsOk ? 'ok' : 'bad'}">Sınıf: ${clsName}</div>`;
+  }
+  if (tpl.upgradeable || tpl.slot === 'mount' || tpl.slot === 'consumable') {
     if (tpl.slot === 'consumable') {
       if (tpl.healHp) bodyHtml += `<div class="tt-stat-row"><span>Can Yenileme</span><span>+${tpl.healHp}</span></div>`;
       if (tpl.healMp) bodyHtml += `<div class="tt-stat-row"><span>Mana Yenileme</span><span>+${tpl.healMp}</span></div>`;
@@ -943,6 +1281,19 @@ canvas.addEventListener('mousedown', (event) => {
     if (type) {
       player.interactNpc(type);
       return;
+    }
+  }
+
+  // 2.5 Player Pazar Stalls in Town
+  if (!player.inDungeon && networkSync.stalls.size > 0) {
+    const stallMeshes = Array.from(networkSync.stalls.values()).map((s) => s.mesh);
+    const stallHits = raycaster.intersectObjects(stallMeshes, true);
+    if (stallHits.length > 0) {
+      const ownerId = stallHits[0].object.userData.stallOwnerId;
+      if (ownerId) {
+        openStallBrowseModal(ownerId);
+        return;
+      }
     }
   }
 
@@ -1113,7 +1464,7 @@ document.getElementById('btn-reset-save').addEventListener('click', async () => 
   SaveSystem.clear();
   if (activeAccount && activeCharacter) {
     player.deserialize({ classId: player.classId, level: 1, xp: 0 });
-    inventory.resetToStarter();
+    inventory.resetToStarter(false, player.classId);
     quests.reset();
     await AccountService.saveCharacterProgress(activeAccount.username, activeCharacter.charId, buildSavePayload());
     showToast('Karakter Lv.1 olarak sıfırlandı!');
@@ -1337,7 +1688,7 @@ function renderInventoryUI() {
       slotEl.classList.remove('drag-over');
       const data = parseDragData(e);
       if (data && data.source === 'bag') {
-        const res = inventory.equipFromBag(data.bagIdx, slotDef.id, player.level);
+        const res = inventory.equipFromBag(data.bagIdx, slotDef.id, player.level, player.classId);
         if (res.message) showToast(res.message);
         else if (!res.ok && res.reason) showToast(res.reason);
       }

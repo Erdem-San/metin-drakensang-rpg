@@ -1,10 +1,8 @@
 import * as THREE from 'three';
 import {
   ITEM_TEMPLATES,
-  METIN_LOW_ARMOR_DROPS,
-  MYTHIC_BOSS_DROPS,
   PLAYER_CONFIG,
-  RARE_GEAR_DROPS,
+  TIERED_LOOT_POOLS,
 } from './constants.js';
 import { MeshFactory } from './MeshFactory.js';
 import { soundFX } from './SoundFX.js';
@@ -27,6 +25,17 @@ export class LootSystem {
 
   setAutoLoot(enabled) {
     this.autoLootEnabled = enabled;
+  }
+
+  getPoolForLevel(level = 1) {
+    if (level >= 55) return TIERED_LOOT_POOLS.endgame;
+    if (level >= 35) return TIERED_LOOT_POOLS.high;
+    if (level >= 18) return TIERED_LOOT_POOLS.mid;
+    return TIERED_LOOT_POOLS.low;
+  }
+
+  pickRandom(arr) {
+    return arr[Math.floor(Math.random() * arr.length)];
   }
 
   spawnLoot(type, x, z, amount = 1, templateId = null, dungeonId = null) {
@@ -85,22 +94,24 @@ export class LootSystem {
 
   dropFromMetin(metin) {
     const spec = metin.tierSpec;
+    const pool = this.getPoolForLevel(spec.level);
     const gold = spec.goldMin + Math.floor(Math.random() * (spec.goldMax - spec.goldMin + 1));
     this.spawnLoot('gold', metin.x, metin.z, gold, null, metin.dungeonId);
 
-    // Balanced gear drop chance so items stay valuable
+    // Level-scaled gear drop from Metin tier
     if (Math.random() <= spec.gearDropChance) {
-      if (Math.random() < 0.42) {
-        this.spawnLoot('sword', metin.x, metin.z, 1, 'war_sword', metin.dungeonId);
-      } else {
-        const armorId = METIN_LOW_ARMOR_DROPS[Math.floor(Math.random() * METIN_LOW_ARMOR_DROPS.length)];
-        this.spawnLoot('armor', metin.x, metin.z, 1, armorId, metin.dungeonId);
-      }
+      const dropId = this.pickRandom(pool.normal);
+      const tpl = ITEM_TEMPLATES[dropId];
+      this.spawnLoot(tpl?.slot === 'weapon' ? 'sword' : 'armor', metin.x, metin.z, 1, dropId, metin.dungeonId);
     }
 
     if (Math.random() <= spec.rareChance) {
-      const rareId = RARE_GEAR_DROPS[Math.floor(Math.random() * RARE_GEAR_DROPS.length)];
+      const rareId = this.pickRandom(pool.rare);
       this.spawnLoot('rare', metin.x, metin.z, 1, rareId, metin.dungeonId);
+    }
+    if (spec.level >= 15 && pool.mounts?.length && Math.random() <= 0.08) {
+      const mountId = this.pickRandom(pool.mounts);
+      this.spawnLoot('rare', metin.x, metin.z, 1, mountId, metin.dungeonId);
     }
     if (Math.random() <= spec.essenceChance) {
       this.spawnLoot('essence', metin.x, metin.z, 1, 'dark_essence', metin.dungeonId);
@@ -109,22 +120,36 @@ export class LootSystem {
 
   dropFromMonster(monster) {
     const spec = monster.spec;
+    const pool = this.getPoolForLevel(spec.level);
     const gold = spec.goldMin + Math.floor(Math.random() * (spec.goldMax - spec.goldMin + 1));
     this.spawnLoot('gold', monster.x, monster.z, gold, null, monster.dungeonId);
 
     if (Math.random() <= spec.scrollDropChance) {
       this.spawnLoot('scroll', monster.x, monster.z, 1, 'upgrade_scroll', monster.dungeonId);
     }
+    // Level-appropriate normal gear drop from monsters
+    if (!spec.isBoss && Math.random() <= 0.14) {
+      const gearId = this.pickRandom(pool.normal);
+      const tpl = ITEM_TEMPLATES[gearId];
+      this.spawnLoot(tpl?.slot === 'weapon' ? 'sword' : 'armor', monster.x, monster.z, 1, gearId, monster.dungeonId);
+    }
     if (Math.random() <= spec.rareChance) {
-      const rareId = RARE_GEAR_DROPS[Math.floor(Math.random() * RARE_GEAR_DROPS.length)];
+      const rareId = this.pickRandom(pool.rare);
       this.spawnLoot('rare', monster.x, monster.z, 1, rareId, monster.dungeonId);
     }
-    if (spec.isDungeonBoss) {
-      // Dungeon bosses always drop an awesome Rare or Mythic item!
-      const pool = spec.isFinalBoss ? MYTHIC_BOSS_DROPS : RARE_GEAR_DROPS;
-      const dropId = pool[Math.floor(Math.random() * pool.length)];
+    // Wolf mobs can drop Wolf mount; higher mobs & bosses can drop Serpent / Mini Dragon mounts!
+    if (monster.kind === 'wolf' && Math.random() <= 0.08) {
+      this.spawnLoot('rare', monster.x, monster.z, 1, 'mount_wolf', monster.dungeonId);
+    } else if (spec.isBoss && pool.mounts?.length && Math.random() <= (spec.isDungeonBoss ? 0.45 : 0.35)) {
+      const mountId = this.pickRandom(pool.mounts);
+      this.spawnLoot('rare', monster.x, monster.z, 1, mountId, monster.dungeonId);
+    }
+    if (spec.isDungeonBoss || spec.isBoss) {
+      const dropId = this.pickRandom(pool.rare);
       this.spawnLoot('rare', monster.x, monster.z, 1, dropId, monster.dungeonId);
-      this.onToast(`${monster.name} yenildi! Efsanevi ganimet düştü!`);
+      if (spec.isDungeonBoss) {
+        this.onToast(`${monster.name} yenildi! Efsanevi ganimet düştü!`);
+      }
     }
     if (Math.random() <= spec.essenceChance) {
       this.spawnLoot('essence', monster.x, monster.z, 1, 'dark_essence', monster.dungeonId);

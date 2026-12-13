@@ -274,7 +274,7 @@ kbd {
   grid-template-areas:
     "earring helmet  necklace"
     "weapon  armor   shield"
-    "belt    boots   .";
+    "belt    boots   mount";
   gap: 6px;
   min-width: 0;
 }
@@ -351,7 +351,7 @@ kbd {
   grid-template-areas:
     "earring helmet  necklace"
     "weapon  armor   shield"
-    "belt    boots   .";
+    "belt    boots   mount";
   gap: 6px;
 }
 

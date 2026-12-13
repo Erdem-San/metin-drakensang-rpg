@@ -258,8 +258,9 @@ export const MeshFactory = {
     lightningGroup.visible = false;
     riderGroup.add(lightningGroup);
 
-    const { horse, horseLegs } = this.createHorse();
-    const horseGroup = horse;
+    const mountRig = this.createMountSet();
+    const horseGroup = mountRig.root;
+    const horseLegs = mountRig.horseLegs;
     horseGroup.visible = false;
     root.add(horseGroup);
 
@@ -282,6 +283,7 @@ export const MeshFactory = {
       riderGroup,
       horseGroup,
       horseLegs,
+      mountRig,
       gltfInst,
       gltfParts,
       armorMat,
@@ -399,6 +401,127 @@ export const MeshFactory = {
     }
 
     return { horse, horseLegs };
+  },
+
+  createMountSet() {
+    const root = new THREE.Group();
+    const { horse, horseLegs } = this.createHorse();
+    root.add(horse);
+
+    // 1. Wolf / War Hound Mount
+    const wolf = new THREE.Group();
+    wolf.visible = false;
+    const furMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.78 });
+    const furDarkMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.85 });
+    const amberEyeMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+    const wTorso = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 1.0, 8, 12), furMat);
+    wTorso.rotation.x = Math.PI / 2;
+    wTorso.position.set(0, 0.88, 0.04);
+    wTorso.castShadow = true;
+    const wChest = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 10), furDarkMat);
+    wChest.position.set(0, 0.94, 0.56);
+    const wHead = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.3, 0.42), furMat);
+    wHead.position.set(0, 1.18, 0.98);
+    const wSnout = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.3), furDarkMat);
+    wSnout.position.set(0, 1.12, 1.26);
+    for (const ex of [-0.12, 0.12]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.22, 4), furDarkMat);
+      ear.position.set(ex, 1.4, 0.92);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 6), amberEyeMat);
+      eye.position.set(ex * 0.9, 1.22, 1.18);
+      wolf.add(ear, eye);
+    }
+    const wTail = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.65, 6), furDarkMat);
+    wTail.position.set(0, 0.9, -0.82);
+    wTail.rotation.x = -0.85;
+    const wolfLegs = [];
+    for (const [lx, lz] of [[-0.22, 0.52], [0.22, 0.52], [-0.22, -0.52], [0.22, -0.52]]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.72, lz);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 0.66, 8), furMat);
+      leg.position.y = -0.33;
+      leg.castShadow = true;
+      piv.add(leg);
+      wolf.add(piv);
+      wolfLegs.push(piv);
+    }
+    wolf.add(wTorso, wChest, wHead, wSnout, wTail);
+    root.add(wolf);
+
+    // 2. Giant Serpent Mount
+    const serpent = new THREE.Group();
+    serpent.visible = false;
+    const scaleGMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.42, metalness: 0.35 });
+    const bellyMat = new THREE.MeshStandardMaterial({ color: 0xca8a04, roughness: 0.55 });
+    const serpentSegments = [];
+    for (let i = 0; i < 9; i++) {
+      const r = 0.34 - i * 0.028;
+      const seg = new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.12, r), 10, 8), i % 2 === 0 ? scaleGMat : bellyMat);
+      seg.position.set(0, 0.52 + (i === 0 ? 0.35 : 0), 0.75 - i * 0.28);
+      seg.castShadow = true;
+      serpent.add(seg);
+      serpentSegments.push(seg);
+    }
+    const sHead = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.26, 0.5), scaleGMat);
+    sHead.position.set(0, 1.15, 1.05);
+    const sHood = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.22, 0.14, 8), bellyMat);
+    sHood.rotation.x = Math.PI / 2;
+    sHood.position.set(0, 1.08, 0.85);
+    for (const ex of [-0.14, 0.14]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      eye.position.set(ex, 1.22, 1.26);
+      serpent.add(eye);
+    }
+    serpent.add(sHead, sHood);
+    root.add(serpent);
+
+    // 3. Mini Dragon Mount
+    const dragon = new THREE.Group();
+    dragon.visible = false;
+    const dScaleMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.38, metalness: 0.45 });
+    const dGoldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.3, metalness: 0.65 });
+    const dBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 0.95, 8, 12), dScaleMat);
+    dBody.rotation.x = Math.PI / 2;
+    dBody.position.set(0, 0.95, 0);
+    dBody.castShadow = true;
+    const dNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.62, 8), dScaleMat);
+    dNeck.position.set(0, 1.32, 0.68);
+    dNeck.rotation.x = 0.5;
+    const dHead = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 0.48), dScaleMat);
+    dHead.position.set(0, 1.62, 1.02);
+    for (const ex of [-0.11, 0.11]) {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.26, 5), dGoldMat);
+      horn.position.set(ex, 1.82, 0.88);
+      horn.rotation.x = -0.5;
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 6), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      eye.position.set(ex, 1.66, 1.25);
+      dragon.add(horn, eye);
+    }
+    const dTail = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.95, 6), dScaleMat);
+    dTail.position.set(0, 0.88, -0.95);
+    dTail.rotation.x = -Math.PI / 2.2;
+    const wingGeo = new THREE.BoxGeometry(1.15, 0.04, 0.58);
+    const wingL = new THREE.Group();
+    wingL.position.set(-0.28, 1.15, 0.12);
+    const wingLMesh = new THREE.Mesh(wingGeo, dGoldMat);
+    wingLMesh.position.x = -0.55;
+    wingL.add(wingLMesh);
+    const wingR = new THREE.Group();
+    wingR.position.set(0.28, 1.15, 0.12);
+    const wingRMesh = new THREE.Mesh(wingGeo, dGoldMat);
+    wingRMesh.position.x = 0.55;
+    wingR.add(wingRMesh);
+    dragon.add(dBody, dNeck, dHead, dTail, wingL, wingR);
+    root.add(dragon);
+
+    return {
+      root,
+      models: { horse, wolf, serpent, dragon },
+      horseLegs,
+      wolfLegs,
+      serpentSegments,
+      dragonWings: [wingL, wingR],
+    };
   },
 
   createNpc({ bodyColor, accentColor, ringColor, modelKey = 'mage' }) {
@@ -847,5 +970,43 @@ export const MeshFactory = {
     root.add(ring);
 
     return root;
+  },
+
+  createPazarMesh() {
+    const group = new THREE.Group();
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c4a24, roughness: 0.78 });
+    const clothMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.65 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.75, roughness: 0.25, emissive: 0x92400e, emissiveIntensity: 0.45 });
+
+    const counter = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.78, 1.05), woodMat);
+    counter.position.y = 0.42;
+    counter.castShadow = true;
+    group.add(counter);
+
+    for (const [px, pz] of [[-0.75, -0.45], [0.75, -0.45], [-0.75, 0.45], [0.75, 0.45]]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.0, 6), woodMat);
+      post.position.set(px, 1.0, pz);
+      group.add(post);
+    }
+
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.45, 0.65, 4), clothMat);
+    roof.rotation.y = Math.PI / 4;
+    roof.position.y = 2.2;
+    roof.castShadow = true;
+    group.add(roof);
+
+    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), goldMat);
+    orb.position.set(0, 1.25, 0);
+    group.add(orb);
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(1.15, 1.32, 24),
+      new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, transparent: true, opacity: 0.65 })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.04;
+    group.add(ring);
+
+    return group;
   },
 };

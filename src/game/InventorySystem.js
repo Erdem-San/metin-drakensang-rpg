@@ -18,7 +18,7 @@ export class InventorySystem {
     this.resetToStarter(true);
   }
 
-  resetToStarter(silent = false) {
+  resetToStarter(silent = false, classId = 'warrior') {
     this.gold = 60;
     this.activeTab = 0;
     this.bag = new Array(this.bagSize).fill(null);
@@ -26,10 +26,18 @@ export class InventorySystem {
     for (const s of EQUIP_SLOTS) {
       this.equipped[s.id] = null;
     }
-    this.equipped.weapon = this.createItem('war_sword', 0, 1);
+    const starterWeapon =
+      classId === 'ninja' ? 'iron_dagger' : classId === 'mage' ? 'apprentice_staff' : 'war_sword';
+    this.equipped.weapon = this.createItem(starterWeapon, 0, 1);
     this.addItem('hp_potion', 0, 5, true);
     this.addItem('mp_potion', 0, 5, true);
     if (!silent) this.notify();
+  }
+
+  getEquippedMountKind() {
+    const m = this.equipped.mount;
+    if (!m) return 'horse';
+    return ITEM_TEMPLATES[m.templateId]?.mountKind || 'horse';
   }
 
   serialize() {
@@ -145,6 +153,18 @@ export class InventorySystem {
     return this.consumeMaterial('upgrade_scroll', amount);
   }
 
+  removeItemByUid(uid, amount = 1) {
+    for (let i = 0; i < this.bag.length; i++) {
+      const it = this.bag[i];
+      if (it && it.uid === uid) {
+        it.count -= amount;
+        if (it.count <= 0) this.bag[i] = null;
+        return true;
+      }
+    }
+    return false;
+  }
+
   useConsumableByTemplate(templateId, player) {
     const idx = this.bag.findIndex((it) => it && it.templateId === templateId);
     if (idx === -1) return { ok: false, reason: 'Çantanda iksir kalmadı!' };
@@ -189,7 +209,7 @@ export class InventorySystem {
     this.notify();
   }
 
-  equipFromBag(bagIdx, targetSlotId = null, playerLevel = 1) {
+  equipFromBag(bagIdx, targetSlotId = null, playerLevel = 1, playerClass = null) {
     const item = this.bag[bagIdx];
     if (!item) return { ok: false, reason: 'Eşya bulunamadı.' };
     const tpl = ITEM_TEMPLATES[item.templateId];
@@ -198,6 +218,10 @@ export class InventorySystem {
     }
     if (targetSlotId && targetSlotId !== tpl.slot) {
       return { ok: false, reason: `Bu eşya sadece ${tpl.slot} yuvasına takılır.` };
+    }
+    if (tpl.weaponClass && playerClass && tpl.weaponClass !== playerClass) {
+      const clsName = tpl.weaponClass === 'ninja' ? 'Ninja' : tpl.weaponClass === 'mage' ? 'Mage' : 'Savaşçı';
+      return { ok: false, reason: `Bu silah sadece ${clsName} sınıfı içindir!` };
     }
     const reqLvl = tpl.reqLevel || 1;
     if (playerLevel < reqLvl) {
@@ -287,7 +311,7 @@ export class InventorySystem {
     }
 
     if (this.equipped.hasOwnProperty(tpl.slot)) {
-      return this.equipFromBag(bagIdx, null, player.level);
+      return this.equipFromBag(bagIdx, null, player.level, player.classId);
     }
 
     return { ok: false };

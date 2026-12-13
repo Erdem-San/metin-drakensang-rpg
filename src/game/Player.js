@@ -76,6 +76,7 @@ export class Player {
     this.riderGroup = rig.riderGroup;
     this.horseGroup = rig.horseGroup;
     this.horseLegs = rig.horseLegs || [];
+    this.mountRig = rig.mountRig;
     this.gltfInst = rig.gltfInst;
     this.gltfParts = rig.gltfParts;
     this.armorMat = rig.armorMat;
@@ -1081,13 +1082,12 @@ export class Player {
         applyNodeTierGlow(this.gltfParts.offWeapon, wLvl, true);
         applyNodeTierGlow(this.gltfParts.head, helmet ? helmet.level : 0, false);
       } else if (this.classId === 'mage') {
-        const useBook = Boolean(shield);
-        if (this.gltfParts.staff2H) this.gltfParts.staff2H.visible = Boolean(weapon && !useBook);
-        if (this.gltfParts.wand1H) this.gltfParts.wand1H.visible = Boolean(weapon && useBook);
-        if (this.gltfParts.spellbookOpen) this.gltfParts.spellbookOpen.visible = Boolean(useBook);
+        // Mage always holds 2H Staff; Shield stats apply, but Shield stays visually hidden (only Warrior displays 3D shields)
+        if (this.gltfParts.staff2H) this.gltfParts.staff2H.visible = Boolean(weapon);
+        if (this.gltfParts.wand1H) this.gltfParts.wand1H.visible = false;
+        if (this.gltfParts.spellbookOpen) this.gltfParts.spellbookOpen.visible = false;
         if (this.gltfParts.helmet) this.gltfParts.helmet.visible = Boolean(helmet);
-        applyNodeTierGlow(useBook ? this.gltfParts.wand1H : this.gltfParts.staff2H, wLvl, true, this.arcaneShieldTimer > 0);
-        applyNodeTierGlow(this.gltfParts.spellbookOpen, shield ? shield.level : 0, true);
+        applyNodeTierGlow(this.gltfParts.staff2H, wLvl, true, this.arcaneShieldTimer > 0);
         applyNodeTierGlow(this.gltfParts.helmet, helmet ? helmet.level : 0, false);
       } else {
         const isHighShield = Boolean(shield && (shield.templateId === 'falcon_shield' || shield.templateId === 'titan_shield'));
@@ -1120,7 +1120,15 @@ export class Player {
       }
     });
 
-    this.shieldGroup.visible = Boolean(shield && !this.gltfParts);
+    // Toggle active Mount shape (Horse / Wolf / Serpent / Mini Dragon)
+    if (this.mountRig && this.mountRig.models) {
+      const mKind = this.inventory.getEquippedMountKind();
+      for (const [k, grp] of Object.entries(this.mountRig.models)) {
+        grp.visible = k === mKind;
+      }
+    }
+
+    this.shieldGroup.visible = Boolean(shield && !this.gltfParts && this.classId === 'warrior');
     if (shield) {
       const shieldHex =
         shield.templateId === 'titan_shield'
@@ -1203,8 +1211,9 @@ export class Player {
         this.gltfInst.playAnim('death', true);
         this.gltfInst.mixer.update(dt);
       }
-      // Horse Gallop / Walk Leg Animation
-    if (this.mounted && this.horseLegs.length === 4) {
+      // Active Mount Animation (Horse / Wolf legs, Serpent slither, Mini Dragon wings)
+    if (this.mounted && this.mountRig) {
+      const mKind = this.inventory.getEquippedMountKind();
       const movingNow =
         this.isMovingFrame ||
         this.keys.has('KeyW') ||
@@ -1215,16 +1224,31 @@ export class Player {
         this.keys.has('ArrowDown') ||
         this.keys.has('ArrowLeft') ||
         this.keys.has('ArrowRight');
-      if (movingNow) {
-        const swing = Math.sin(time * 15) * 0.65;
-        this.horseLegs[0].rotation.x = swing;
-        this.horseLegs[1].rotation.x = -swing;
-        this.horseLegs[2].rotation.x = -swing;
-        this.horseLegs[3].rotation.x = swing;
-        this.horseGroup.position.y = Math.abs(Math.sin(time * 15)) * 0.08;
-      } else {
-        for (const leg of this.horseLegs) leg.rotation.x = 0;
+
+      const legs = mKind === 'wolf' ? this.mountRig.wolfLegs : mKind === 'horse' ? this.horseLegs : [];
+      if (legs.length === 4) {
+        if (movingNow) {
+          const swing = Math.sin(time * 15) * 0.65;
+          legs[0].rotation.x = swing;
+          legs[1].rotation.x = -swing;
+          legs[2].rotation.x = -swing;
+          legs[3].rotation.x = swing;
+          this.horseGroup.position.y = Math.abs(Math.sin(time * 15)) * 0.08;
+        } else {
+          for (const leg of legs) leg.rotation.x = 0;
+          this.horseGroup.position.y = 0;
+        }
+      } else if (mKind === 'serpent' && this.mountRig.serpentSegments) {
+        const speed = movingNow ? 10 : 3;
+        this.mountRig.serpentSegments.forEach((seg, i) => {
+          seg.position.x = Math.sin(time * speed - i * 0.7) * (movingNow ? 0.22 : 0.08);
+        });
         this.horseGroup.position.y = 0;
+      } else if (mKind === 'dragon' && this.mountRig.dragonWings) {
+        const flap = Math.sin(time * (movingNow ? 12 : 6)) * 0.48;
+        this.mountRig.dragonWings[0].rotation.z = flap;
+        this.mountRig.dragonWings[1].rotation.z = -flap;
+        this.horseGroup.position.y = 0.22 + Math.sin(time * 5) * 0.09;
       }
     }
 
@@ -1455,8 +1479,9 @@ export class Player {
       }
     }
 
-    // Horse Gallop / Walk Leg Animation
-    if (this.mounted && this.horseLegs.length === 4) {
+    // Active Mount Animation (Horse / Wolf legs, Serpent slither, Mini Dragon wings)
+    if (this.mounted && this.mountRig) {
+      const mKind = this.inventory.getEquippedMountKind();
       const movingNow =
         this.isMovingFrame ||
         this.keys.has('KeyW') ||
@@ -1467,16 +1492,31 @@ export class Player {
         this.keys.has('ArrowDown') ||
         this.keys.has('ArrowLeft') ||
         this.keys.has('ArrowRight');
-      if (movingNow) {
-        const swing = Math.sin(time * 15) * 0.65;
-        this.horseLegs[0].rotation.x = swing;
-        this.horseLegs[1].rotation.x = -swing;
-        this.horseLegs[2].rotation.x = -swing;
-        this.horseLegs[3].rotation.x = swing;
-        this.horseGroup.position.y = Math.abs(Math.sin(time * 15)) * 0.08;
-      } else {
-        for (const leg of this.horseLegs) leg.rotation.x = 0;
+
+      const legs = mKind === 'wolf' ? this.mountRig.wolfLegs : mKind === 'horse' ? this.horseLegs : [];
+      if (legs.length === 4) {
+        if (movingNow) {
+          const swing = Math.sin(time * 15) * 0.65;
+          legs[0].rotation.x = swing;
+          legs[1].rotation.x = -swing;
+          legs[2].rotation.x = -swing;
+          legs[3].rotation.x = swing;
+          this.horseGroup.position.y = Math.abs(Math.sin(time * 15)) * 0.08;
+        } else {
+          for (const leg of legs) leg.rotation.x = 0;
+          this.horseGroup.position.y = 0;
+        }
+      } else if (mKind === 'serpent' && this.mountRig.serpentSegments) {
+        const speed = movingNow ? 10 : 3;
+        this.mountRig.serpentSegments.forEach((seg, i) => {
+          seg.position.x = Math.sin(time * speed - i * 0.7) * (movingNow ? 0.22 : 0.08);
+        });
         this.horseGroup.position.y = 0;
+      } else if (mKind === 'dragon' && this.mountRig.dragonWings) {
+        const flap = Math.sin(time * (movingNow ? 12 : 6)) * 0.48;
+        this.mountRig.dragonWings[0].rotation.z = flap;
+        this.mountRig.dragonWings[1].rotation.z = -flap;
+        this.horseGroup.position.y = 0.22 + Math.sin(time * 5) * 0.09;
       }
     }
 

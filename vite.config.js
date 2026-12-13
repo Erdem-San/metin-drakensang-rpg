@@ -99,6 +99,8 @@ function mmorpgLocalServerPlugin() {
       const clients = new Map(); // clientId -> { socket, playerState }
       const parties = new Map(); // partyId -> { id, leaderId, members: Set<clientId> }
       const clans = new Map(); // clanName -> { name, leaderCharId, members: Map<charId, { charId, name, classId, level }> }
+      const trades = new Map(); // tradeId -> { id, aId, bId, aOffer, bOffer }
+      const stalls = new Map(); // ownerClientId -> { ownerClientId, ownerName, title, x, z, items }
 
       const sendTo = (clientId, msgObj) => {
         const c = clients.get(clientId);
@@ -173,6 +175,30 @@ function mmorpgLocalServerPlugin() {
           if (c.playerState) list.push({ clientId: cid, ...c.playerState });
         }
         broadcastAll({ type: 'players_snapshot', players: list });
+      };
+
+      const broadcastStalls = () => {
+        broadcastAll({ type: 'stalls_snapshot', stalls: Array.from(stalls.values()) });
+      };
+
+      const pushTradeState = (trade) => {
+        const cA = clients.get(trade.aId);
+        const cB = clients.get(trade.bId);
+        if (!cA || !cB) return;
+        const payload = {
+          type: 'trade_state',
+          trade: {
+            id: trade.id,
+            aId: trade.aId,
+            aName: cA.playerState?.name || 'Oyuncu A',
+            bId: trade.bId,
+            bName: cB.playerState?.name || 'Oyuncu B',
+            aOffer: trade.aOffer,
+            bOffer: trade.bOffer,
+          },
+        };
+        sendTo(trade.aId, payload);
+        sendTo(trade.bId, payload);
       };
 
       // HTTP API for shared local accounts (syncs accounts cleanly across Safari, Chrome, Firefox)
@@ -252,6 +278,17 @@ function mmorpgLocalServerPlugin() {
                 pushPartyUpdate(party.id);
               }
             }
+            if (stalls.has(clientId)) {
+              stalls.delete(clientId);
+              broadcastStalls();
+            }
+            for (const [tid, tr] of trades.entries()) {
+              if (tr.aId === clientId || tr.bId === clientId) {
+                const other = tr.aId === clientId ? tr.bId : tr.aId;
+                trades.delete(tid);
+                sendTo(other, { type: 'trade_cancelled', reason: 'Karşı taraf bağlantıyı kesti.' });
+              }
+            }
             clients.delete(clientId);
             broadcastAll({ type: 'player_left', clientId });
             broadcastRoster();
@@ -292,6 +329,7 @@ function mmorpgLocalServerPlugin() {
               }
               if (!hadState) {
                 broadcastRoster();
+                sendTo(clientId, { type: 'stalls_snapshot', stalls: Array.from(stalls.values()) });
                 if (me.playerState.clanName) pushClanUpdate(me.playerState.clanName);
               } else {
                 broadcastAll({ type: 'player_update', clientId, state: me.playerState }, clientId);
@@ -444,6 +482,156 @@ function mmorpgLocalServerPlugin() {
               } else {
                 broadcastAll(payload);
               }
+              return;
+            }
+
+            // --- Player-to-Player Trade ---
+            if (msg.type === 'trade_invite') {
+              const target = clients.get(msg.targetClientId);
+              if (!target || !me.playerState) return;
+              sendTo(msg.targetClientId, {
+                type: 'trade_invite_received',
+                fromClientId: clientId,
+                fromName: me.playerState.name,
+                fromLevel: me.playerState.level,
+              });
+              return;
+            }
+
+            if (msg.type === 'trade_accept') {
+              const inviter = clients.get(msg.fromClientId);
+              if (!inviter || !inviter.playerState || !me.playerState) return;
+              const tradeId = `tr_${crypto.randomUUID().slice(0, 6)}`;
+              const trade = {
+                id: tradeId,
+                aId: msg.fromClientId,
+                bId: clientId,
+                aOffer: { items: [], gold: 0, confirmed: false },
+                bOffer: { items: [], gold: 0, confirmed: false },
+              };
+              trades.set(tradeId, trade);
+              pushTradeState(trade);
+              return;
+            }
+
+            if (msg.type === 'trade_update') {
+              const trade = trades.get(msg.tradeId);
+              if (!trade) return;
+              const side = trade.aId === clientId ? 'aOffer' : trade.bId === clientId ? 'bOffer' : null;
+              if (!side) return;
+              trade[side] = {
+                items: Array.isArray(msg.items) ? msg.items.slice(0, 12) : [],
+                gold: Math.max(0, Math.floor(Number(msg.gold) || 0)),
+                confirmed: false,
+              };
+              // Reset both confirmations whenever offer changes
+              trade.aOffer.confirmed = false;
+              trade.bOffer.confirmed = false;
+              pushTradeState(trade);
+              return;
+            }
+
+            if (msg.type === 'trade_confirm') {
+              const trade = trades.get(msg.tradeId);
+              if (!trade) return;
+              const side = trade.aId === clientId ? 'aOffer' : trade.bId === clientId ? 'bOffer' : null;
+              if (!side) return;
+              trade[side].confirmed = true;
+              if (trade.aOffer.confirmed && trade.bOffer.confirmed) {
+                trades.delete(trade.id);
+                sendTo(trade.aId, {
+                  type: 'trade_complete',
+                  tradeId: trade.id,
+                  give: trade.aOffer,
+                  receive: trade.bOffer,
+                });
+                sendTo(trade.bId, {
+                  type: 'trade_complete',
+                  tradeId: trade.id,
+                  give: trade.bOffer,
+                  receive: trade.aOffer,
+                });
+              } else {
+                pushTradeState(trade);
+              }
+              return;
+            }
+
+            if (msg.type === 'trade_cancel') {
+              const trade = trades.get(msg.tradeId);
+              if (!trade) return;
+              trades.delete(trade.id);
+              const other = trade.aId === clientId ? trade.bId : trade.aId;
+              sendTo(clientId, { type: 'trade_cancelled', reason: 'Ticaret iptal edildi.' });
+              sendTo(other, { type: 'trade_cancelled', reason: 'Karşı taraf ticareti iptal etti.' });
+              return;
+            }
+
+            // --- Player Stall / Pazar System ---
+            if (msg.type === 'stall_open') {
+              if (!me.playerState) return;
+              const items = Array.isArray(msg.items)
+                ? msg.items.slice(0, 20).map((it, idx) => ({
+                    listingId: `st_${Date.now().toString(36)}_${idx}`,
+                    item: it.item,
+                    price: Math.max(1, Math.floor(Number(it.price) || 1)),
+                  }))
+                : [];
+              stalls.set(clientId, {
+                ownerClientId: clientId,
+                ownerName: me.playerState.name,
+                title: String(msg.title || `${me.playerState.name} Pazarı`).slice(0, 28),
+                x: me.playerState.x || -18,
+                z: me.playerState.z || 4,
+                items,
+              });
+              broadcastStalls();
+              return;
+            }
+
+            if (msg.type === 'stall_close') {
+              const st = stalls.get(clientId);
+              if (st) {
+                stalls.delete(clientId);
+                sendTo(clientId, { type: 'stall_closed_refund', items: st.items.map((x) => x.item) });
+                broadcastStalls();
+              }
+              return;
+            }
+
+            if (msg.type === 'stall_buy') {
+              const stall = stalls.get(msg.ownerClientId);
+              if (!stall) {
+                sendTo(clientId, { type: 'social_error', message: 'Bu pazar artık kapalı.' });
+                return;
+              }
+              if (msg.ownerClientId === clientId) {
+                sendTo(clientId, { type: 'social_error', message: 'Kendi pazarından eşya alamazsın.' });
+                return;
+              }
+              const idx = stall.items.findIndex((x) => x.listingId === msg.listingId);
+              if (idx === -1) {
+                sendTo(clientId, { type: 'social_error', message: 'Bu eşya az önce satıldı!' });
+                return;
+              }
+              const [sold] = stall.items.splice(idx, 1);
+              sendTo(clientId, {
+                type: 'stall_bought',
+                item: sold.item,
+                price: sold.price,
+                sellerName: stall.ownerName,
+              });
+              sendTo(stall.ownerClientId, {
+                type: 'stall_sold',
+                listingId: sold.listingId,
+                item: sold.item,
+                price: sold.price,
+                buyerName: me.playerState?.name || 'Alıcı',
+              });
+              if (stall.items.length === 0) {
+                stalls.delete(stall.ownerClientId);
+              }
+              broadcastStalls();
             }
           }, cleanup);
 
