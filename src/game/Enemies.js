@@ -47,7 +47,7 @@ class MetinStone {
     });
   }
 
-  takeDamage(amount) {
+  takeDamage(amount, attacker = null, fromNetwork = false) {
     if (!this.alive) return;
     this.hp = Math.max(0, this.hp - amount);
     this.hitShakeTimer = 0.22;
@@ -56,16 +56,18 @@ class MetinStone {
     for (const threshold of this.tierSpec.thresholds) {
       if (ratio <= threshold && !this.triggeredThresholds.has(threshold) && this.hp > 0) {
         this.triggeredThresholds.add(threshold);
-        this.manager.spawnMetinWave(this);
+        if (!fromNetwork) {
+          this.manager.spawnMetinWave(this);
+        }
       }
     }
 
     if (this.hp <= 0) {
-      this.die();
+      this.die(fromNetwork);
     }
   }
 
-  die() {
+  die(fromNetwork = false) {
     this.alive = false;
     this.hitShakeTimer = 0;
     this.respawnTimer = this.tierSpec.respawnSeconds;
@@ -73,8 +75,8 @@ class MetinStone {
     this.manager.vfx.spawnShockwave(this.x, this.z, this.tierSpec.emissiveColor, 3.8);
     this.manager.onToast(`${this.name} kırıldı!`);
     this.manager.lootSystem.dropFromMetin(this);
-    if (this.manager.onKillCallback) {
-      this.manager.onKillCallback('metin', this.tier, this.tierSpec.xp);
+    if (this.manager.onKillCallback && !fromNetwork) {
+      this.manager.onKillCallback('metin', this.tier, this.tierSpec.xp, this.dungeonId, this.uid);
     }
   }
 
@@ -115,8 +117,8 @@ class MetinStone {
 }
 
 class Monster {
-  constructor(scene, kind, x, z, isMinion = false, manager = null, dungeonId = null) {
-    this.uid = `mob-${enemyUid++}`;
+  constructor(scene, kind, x, z, isMinion = false, manager = null, dungeonId = null, customUid = null) {
+    this.uid = customUid || `mob-${enemyUid++}`;
     this.manager = manager;
     this.type = 'monster';
     this.dungeonId = dungeonId;
@@ -136,6 +138,10 @@ class Monster {
     this.respawnTimer = 0;
     this.attackTimer = 0;
     this.stunTimer = 0;
+    this.chillTimer = 0;
+    this.poisonTimer = 0;
+    this.poisonTickTimer = 0;
+    this.poisonDmg = 0;
     this.swingAnim = 0;
 
     this.kbVx = 0;
@@ -164,6 +170,16 @@ class Monster {
     this.stunGroup.visible = true;
   }
 
+  applyChill(seconds) {
+    this.chillTimer = Math.max(this.chillTimer, seconds);
+  }
+
+  applyPoison(seconds, tickDmg) {
+    this.poisonTimer = Math.max(this.poisonTimer, seconds);
+    this.poisonDmg = Math.max(this.poisonDmg, tickDmg);
+    if (this.poisonTickTimer <= 0) this.poisonTickTimer = 1.0;
+  }
+
   applyKnockback(fromX, fromZ, strength = 0.85) {
     const dx = this.x - fromX;
     const dz = this.z - fromZ;
@@ -174,24 +190,26 @@ class Monster {
     this.kbTimer = 0.14;
   }
 
-  takeDamage(amount) {
+  takeDamage(amount, attacker = null, fromNetwork = false) {
     if (!this.alive) return;
     this.hp = Math.max(0, this.hp - amount);
     if (this.hp <= 0) {
-      this.die();
+      this.die(fromNetwork);
     }
   }
 
-  die() {
+  die(fromNetwork = false) {
     this.alive = false;
     this.stunTimer = 0;
+    this.chillTimer = 0;
+    this.poisonTimer = 0;
     this.kbTimer = 0;
     this.stunGroup.visible = false;
     this.mesh.visible = false;
     this.respawnTimer = this.spec.respawnSeconds;
     this.manager.lootSystem.dropFromMonster(this);
-    if (this.manager.onKillCallback) {
-      this.manager.onKillCallback(this.kind, null, this.spec.xp);
+    if (this.manager.onKillCallback && !fromNetwork) {
+      this.manager.onKillCallback(this.kind, null, this.spec.xp, this.dungeonId, this.uid);
     }
   }
 
@@ -201,6 +219,8 @@ class Monster {
     this.x = this.spawnX;
     this.z = this.spawnZ;
     this.stunTimer = 0;
+    this.chillTimer = 0;
+    this.poisonTimer = 0;
     this.kbTimer = 0;
     this.stunGroup.visible = false;
     this.mesh.position.set(this.x, 0, this.z);
@@ -235,6 +255,19 @@ class Monster {
     }
 
     if (this.attackTimer > 0) this.attackTimer -= dt;
+    if (this.chillTimer > 0) this.chillTimer = Math.max(0, this.chillTimer - dt);
+
+    if (this.poisonTimer > 0) {
+      this.poisonTimer = Math.max(0, this.poisonTimer - dt);
+      this.poisonTickTimer -= dt;
+      if (this.poisonTickTimer <= 0 && this.alive) {
+        this.poisonTickTimer = 1.0;
+        const pDmg = Math.max(1, Math.round(this.poisonDmg));
+        this.manager.vfx.spawnFloatingText(this.x, 2.3, this.z, `-${pDmg} ☠️`, 'poison-hit');
+        this.takeDamage(pDmg);
+        if (!this.alive) return;
+      }
+    }
 
     if (this.kbTimer > 0) {
       this.kbTimer = Math.max(0, this.kbTimer - dt);
@@ -260,9 +293,11 @@ class Monster {
     const distToPlayer = Math.hypot(dxP, dzP);
     const playerSafe = !player.inDungeon && isInsideSafeZone(player.x, player.z);
     const distFromSpawn = Math.hypot(this.x - this.spawnX, this.z - this.spawnZ);
+    const playerStealthed = (player.stealthTimer || 0) > 0;
 
     const shouldChase =
       !player.dead &&
+      !playerStealthed &&
       (player.inDungeon || !playerSafe) &&
       distToPlayer <= this.spec.aggroRange &&
       distFromSpawn <= this.spec.leashRange;
@@ -286,7 +321,7 @@ class Monster {
         }
       } else {
         isMoving = true;
-        const speed = this.spec.moveSpeed;
+        const speed = this.spec.moveSpeed * (this.chillTimer > 0 ? 0.45 : 1.0);
         const next = this.clampSafeAndBounds(
           this.x + (dxP / distToPlayer) * speed * dt,
           this.z + (dzP / distToPlayer) * speed * dt
@@ -334,8 +369,70 @@ export class EnemyManager {
 
     this.metins = METIN_SPAWNS.map((s) => new MetinStone(scene, s, this));
     this.monsters = MONSTER_SPAWNS.map(
-      (s) => new Monster(scene, s.kind, s.x, s.z, false, this, s.dungeonId || null)
+      (s) => new Monster(scene, s.kind, s.x, s.z, false, this, s.dungeonId || null, s.id)
     );
+    this.byUid = new Map();
+    for (const e of [...this.metins, ...this.monsters]) {
+      this.byUid.set(e.uid, e);
+    }
+  }
+
+  getByUid(uid) {
+    return this.byUid.get(uid) || this.monsters.find((m) => m.uid === uid) || null;
+  }
+
+  applyRemoteHit({ uid, damage, stun, chill, poison, poisonDmg, fromX, fromZ, knockback }) {
+    const enemy = this.getByUid(uid);
+    if (!enemy || !enemy.alive) return;
+    enemy.takeDamage(damage, null, true);
+    const labelY = enemy.type === 'metin' ? 2.8 : 2.15;
+    this.vfx.spawnFloatingText(enemy.x, labelY, enemy.z, `-${damage}`, 'skill-hit');
+    if (enemy.alive && enemy.type !== 'metin') {
+      if (stun > 0) enemy.stun(stun);
+      if (chill > 0) enemy.applyChill(chill);
+      if (poison > 0) enemy.applyPoison(poison, poisonDmg || 10);
+      if (knockback > 0 && typeof fromX === 'number') enemy.applyKnockback(fromX, fromZ, knockback);
+    }
+  }
+
+  getSyncSnapshot() {
+    const items = [];
+    for (const e of [...this.metins, ...this.monsters]) {
+      if (e.isMinion) continue;
+      items.push({
+        uid: e.uid,
+        alive: e.alive,
+        hp: Math.round(e.hp),
+        x: Math.round(e.x * 100) / 100,
+        z: Math.round(e.z * 100) / 100,
+      });
+    }
+    return items;
+  }
+
+  applySyncSnapshot(items, localDungeonId = null) {
+    if (!Array.isArray(items)) return;
+    for (const st of items) {
+      const e = this.getByUid(st.uid);
+      if (!e) continue;
+      // Only let host pull enemy state if we weren't already mid-respawn differently
+      if (st.alive && !e.alive) {
+        e.respawn();
+      } else if (!st.alive && e.alive) {
+        e.alive = false;
+        e.hp = 0;
+        e.mesh.visible = false;
+        e.respawnTimer = e.type === 'metin' ? e.tierSpec.respawnSeconds : e.spec.respawnSeconds;
+      }
+      if (e.alive) {
+        e.hp = Math.min(e.maxHp, Math.max(0, st.hp));
+        if (e.type === 'monster' && e.dungeonId !== localDungeonId) {
+          e.x = st.x;
+          e.z = st.z;
+          e.mesh.position.set(e.x, 0, e.z);
+        }
+      }
+    }
   }
 
   getAllEnemies(dungeonId = undefined) {

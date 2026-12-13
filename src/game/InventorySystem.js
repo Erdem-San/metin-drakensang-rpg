@@ -12,20 +12,24 @@ let nextItemUid = 1;
 export class InventorySystem {
   constructor(onChange) {
     this.onChange = onChange;
-    this.gold = 60;
     this.numTabs = 5;
     this.slotsPerTab = 30;
     this.bagSize = this.numTabs * this.slotsPerTab; // 150 slots across 5 tabs
+    this.resetToStarter();
+  }
+
+  resetToStarter() {
+    this.gold = 60;
     this.activeTab = 0;
     this.bag = new Array(this.bagSize).fill(null);
     this.equipped = {};
     for (const s of EQUIP_SLOTS) {
       this.equipped[s.id] = null;
     }
-
     this.equipped.weapon = this.createItem('war_sword', 0, 1);
-    this.addItem('hp_potion', 0, 3, true);
-    this.addItem('mp_potion', 0, 3, true);
+    this.addItem('hp_potion', 0, 5, true);
+    this.addItem('mp_potion', 0, 5, true);
+    this.notify();
   }
 
   serialize() {

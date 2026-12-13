@@ -74,7 +74,13 @@ class ModelLoaderManager {
     const actions = {
       idle: findClip(['idle']),
       walk: findClip(['running_a', 'walking_a', 'run', 'walk']),
-      attack: findClip(['1h_melee_attack_slice', 'attack', 'slice', 'chop', 'hit']),
+      attack: findClip(
+        key === 'mage'
+          ? ['spellcast_shoot', 'spellcast_raise', '1h_melee_attack_slice', 'attack']
+          : key === 'rogue'
+            ? ['dualwield_melee_attack_slice', '1h_melee_attack_slice', 'attack', 'slice']
+            : ['1h_melee_attack_slice', 'attack', 'slice', 'chop', 'hit']
+      ),
       death: findClip(['death_a', 'death']),
     };
 

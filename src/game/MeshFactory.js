@@ -8,11 +8,16 @@ import { modelLoader } from './ModelLoader.js';
  */
 export const MeshFactory = {
   createWarrior() {
+    return this.createClassCharacter('warrior');
+  },
+
+  createClassCharacter(classId = 'warrior', ringColor = 0x45e884) {
     const root = new THREE.Group();
     const riderGroup = new THREE.Group();
     root.add(riderGroup);
 
-    const gltfInst = modelLoader.instantiate('knight', 0.95);
+    const modelKey = classId === 'ninja' ? 'rogue' : classId === 'mage' ? 'mage' : 'knight';
+    const gltfInst = modelLoader.instantiate(modelKey, 0.95);
     const armorMat = new THREE.MeshStandardMaterial({
       color: 0x3b4d6b,
       roughness: 0.45,
@@ -56,26 +61,78 @@ export const MeshFactory = {
         gltfInst.scene.getObjectByName(name) ||
         gltfInst.scene.getObjectByName(name.replace(/\./g, '')) ||
         null;
-      gltfParts = {
-        sword1H: getNode('1H_Sword'),
-        sword2H: getNode('2H_Sword'),
-        swordOffhand: getNode('1H_Sword_Offhand'),
-        shieldRect: getNode('Rectangle_Shield'),
-        shieldSpike: getNode('Spike_Shield'),
-        shieldRound: getNode('Round_Shield'),
-        shieldBadge: getNode('Badge_Shield'),
-        helmet: getNode('Knight_Helmet'),
-        cape: getNode('Knight_Cape'),
-        body: getNode('Knight_Body'),
-        armL: getNode('Knight_ArmLeft'),
-        armR: getNode('Knight_ArmRight'),
-        legL: getNode('Knight_LegLeft'),
-        legR: getNode('Knight_LegRight'),
-        handR: getNode('handslot.r'),
-        upperLegL: getNode('upperleg.l'),
-        upperLegR: getNode('upperleg.r'),
-      };
-      // Save original material values so unarmored tunic vs armored knight can toggle cleanly
+
+      if (classId === 'ninja') {
+        gltfParts = {
+          classId,
+          mainWeapon: getNode('Knife'),
+          offWeapon: getNode('Knife_Offhand'),
+          crossbow1H: getNode('1H_Crossbow'),
+          crossbow2H: getNode('2H_Crossbow'),
+          throwable: getNode('Throwable'),
+          cape: getNode('Rogue_Cape'),
+          body: getNode('Rogue_Body'),
+          armL: getNode('Rogue_ArmLeft'),
+          armR: getNode('Rogue_ArmRight'),
+          legL: getNode('Rogue_LegLeft'),
+          legR: getNode('Rogue_LegRight'),
+          head: getNode('Rogue_Head_Hooded'),
+          handR: getNode('handslot.r'),
+          upperLegL: getNode('upperleg.l'),
+          upperLegR: getNode('upperleg.r'),
+        };
+        for (const k of ['crossbow1H', 'crossbow2H', 'throwable']) {
+          if (gltfParts[k]) gltfParts[k].visible = false;
+        }
+      } else if (classId === 'mage') {
+        gltfParts = {
+          classId,
+          staff2H: getNode('2H_Staff'),
+          wand1H: getNode('1H_Wand'),
+          spellbookOpen: getNode('Spellbook_open'),
+          spellbookClosed: getNode('Spellbook'),
+          helmet: getNode('Mage_Hat'),
+          cape: getNode('Mage_Cape'),
+          body: getNode('Mage_Body'),
+          armL: getNode('Mage_ArmLeft'),
+          armR: getNode('Mage_ArmRight'),
+          legL: getNode('Mage_LegLeft'),
+          legR: getNode('Mage_LegRight'),
+          head: getNode('Mage_Head'),
+          handR: getNode('handslot.r'),
+          upperLegL: getNode('upperleg.l'),
+          upperLegR: getNode('upperleg.r'),
+        };
+        for (const k of ['wand1H', 'spellbookClosed', 'spellbookOpen']) {
+          if (gltfParts[k]) gltfParts[k].visible = false;
+        }
+      } else {
+        gltfParts = {
+          classId: 'warrior',
+          sword1H: getNode('1H_Sword'),
+          sword2H: getNode('2H_Sword'),
+          swordOffhand: getNode('1H_Sword_Offhand'),
+          shieldRect: getNode('Rectangle_Shield'),
+          shieldSpike: getNode('Spike_Shield'),
+          shieldRound: getNode('Round_Shield'),
+          shieldBadge: getNode('Badge_Shield'),
+          helmet: getNode('Knight_Helmet'),
+          cape: getNode('Knight_Cape'),
+          body: getNode('Knight_Body'),
+          armL: getNode('Knight_ArmLeft'),
+          armR: getNode('Knight_ArmRight'),
+          legL: getNode('Knight_LegLeft'),
+          legR: getNode('Knight_LegRight'),
+          handR: getNode('handslot.r'),
+          upperLegL: getNode('upperleg.l'),
+          upperLegR: getNode('upperleg.r'),
+        };
+        for (const k of ['sword2H', 'swordOffhand', 'shieldRect', 'shieldSpike', 'shieldRound', 'shieldBadge']) {
+          if (gltfParts[k]) gltfParts[k].visible = false;
+        }
+      }
+
+      // Save original material values so unarmored tunic vs equipped class armor toggles cleanly
       for (const k of ['body', 'armL', 'armR', 'legL', 'legR', 'cape']) {
         if (gltfParts[k]) {
           gltfParts[k].traverse((o) => {
@@ -87,10 +144,6 @@ export const MeshFactory = {
             }
           });
         }
-      }
-      // Hide extra offhand/duplicate shields & 2H sword by default; keep Knight.glb's own 1H_Sword!
-      for (const k of ['sword2H', 'swordOffhand', 'shieldRect', 'shieldSpike', 'shieldRound', 'shieldBadge']) {
-        if (gltfParts[k]) gltfParts[k].visible = false;
       }
     } else {
       const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 0.72, 6, 12), armorMat);
@@ -117,7 +170,7 @@ export const MeshFactory = {
       riderGroup.add(shieldGroup);
     }
 
-    // Sword Light & Fallback (use Knight.glb's own built-in sword when loaded; no extra custom sword!)
+    // Sword Light & Sparkle Holder (uses GLB's built-in class weapons)
     const swordPivot = new THREE.Group();
     const bladeMat = new THREE.MeshStandardMaterial({
       color: 0xdce6f2,
@@ -140,7 +193,21 @@ export const MeshFactory = {
     const swordLight = new THREE.PointLight(0x00e5ff, 0, 6);
     swordPivot.add(swordLight);
 
-    // +7/+8/+9 Orbiting Sparkle Dots around character (no flashing/neon rings!)
+    // Arcane Shield Aura (for KO Mage)
+    const arcaneShieldMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(1.05, 18, 14),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.2,
+        wireframe: true,
+      })
+    );
+    arcaneShieldMesh.position.y = 1.0;
+    arcaneShieldMesh.visible = false;
+    riderGroup.add(arcaneShieldMesh);
+
+    // +7/+8/+9 Orbiting Sparkle Dots around character
     const lightBeams = new THREE.Group();
     const beamMat = new THREE.MeshBasicMaterial({
       color: 0x3b82f6,
@@ -164,7 +231,7 @@ export const MeshFactory = {
     lightBeams.visible = false;
     riderGroup.add(lightBeams);
 
-    // Weapon +7/+8/+9 Sparkle Dots (Green +7, Purple +8, Blue +9 + Red accents)
+    // Weapon +7/+8/+9 Sparkle Dots
     const weaponAuraMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6 });
     const weaponAuraSparks = new THREE.Group();
     for (let i = 0; i < 6; i++) {
@@ -179,7 +246,7 @@ export const MeshFactory = {
     weaponAuraSparks.visible = false;
     swordPivot.add(weaponAuraSparks);
 
-    // Mythic +7/+8/+9 Orbiting Electric Spark Orbs (subtle red + cyan/gold dots)
+    // Mythic +7/+8/+9 Orbiting Electric Spark Orbs
     const lightningGroup = new THREE.Group();
     const boltMat = new THREE.MeshBasicMaterial({ color: 0xff4d4d });
     for (let i = 0; i < 6; i++) {
@@ -199,7 +266,7 @@ export const MeshFactory = {
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.55, 0.68, 24),
       new THREE.MeshBasicMaterial({
-        color: 0x45e884,
+        color: ringColor,
         side: THREE.DoubleSide,
         transparent: true,
         opacity: 0.55,
@@ -210,6 +277,7 @@ export const MeshFactory = {
     root.add(ring);
 
     return {
+      classId,
       root,
       riderGroup,
       horseGroup,
@@ -227,6 +295,7 @@ export const MeshFactory = {
       bladeMat,
       mythicSwordDecor,
       swordLight,
+      arcaneShieldMesh,
       weaponAuraSparks,
       weaponAuraMat,
       lightBeams,

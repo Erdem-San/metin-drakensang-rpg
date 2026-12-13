@@ -227,6 +227,147 @@ export class VFXManager {
     this.spawnShockwave(x, z, 0xffd43b, radius * 0.85);
   }
 
+  spawnProjectile(fromX, fromZ, toX, toZ, color = 0x38bdf8, size = 0.24, duration = 0.24, onImpact = null) {
+    const orb = new THREE.Mesh(
+      new THREE.SphereGeometry(size, 12, 10),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 })
+    );
+    orb.position.set(fromX, 1.3, fromZ);
+    this.scene.add(orb);
+    this.effects.push({
+      mesh: orb,
+      age: 0,
+      duration,
+      hitFired: false,
+      onUpdate: (t, eff) => {
+        eff.mesh.position.set(
+          fromX + (toX - fromX) * t,
+          1.3 + Math.sin(t * Math.PI) * 0.45,
+          fromZ + (toZ - fromZ) * t
+        );
+        const s = 1 + Math.sin(t * Math.PI) * 0.35;
+        eff.mesh.scale.setScalar(s);
+        if (t >= 0.92 && !eff.hitFired) {
+          eff.hitFired = true;
+          if (onImpact) onImpact();
+        }
+      },
+    });
+  }
+
+  // Knight Online Style Flame / Glacier Nova
+  spawnNova(x, z, radius = 5.6, kind = 'flame') {
+    const mainColor = kind === 'frost' ? 0x38bdf8 : 0xff4500;
+    const subColor = kind === 'frost' ? 0xe0f2fe : 0xffcc00;
+    this.spawnShockwave(x, z, mainColor, radius * 1.15);
+    this.spawnShockwave(x, z, subColor, radius * 0.8);
+
+    const group = new THREE.Group();
+    const dome = new THREE.Mesh(
+      new THREE.RingGeometry(0.4, radius, 40),
+      new THREE.MeshBasicMaterial({
+        color: mainColor,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.52,
+      })
+    );
+    dome.rotation.x = -Math.PI / 2;
+    dome.position.y = 0.14;
+    group.add(dome);
+
+    const count = 8;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      const dist = radius * 0.55;
+      const pillar = new THREE.Mesh(
+        new THREE.ConeGeometry(kind === 'frost' ? 0.42 : 0.52, 2.9, 6),
+        new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? mainColor : subColor,
+          transparent: true,
+          opacity: 0.88,
+        })
+      );
+      pillar.position.set(Math.cos(a) * dist, 1.35, Math.sin(a) * dist);
+      group.add(pillar);
+    }
+
+    // Meteor / Ice core drop at center
+    const core = new THREE.Mesh(
+      new THREE.SphereGeometry(0.95, 14, 12),
+      new THREE.MeshBasicMaterial({ color: subColor, transparent: true, opacity: 0.9 })
+    );
+    core.position.y = 4.2;
+    group.add(core);
+
+    group.position.set(x, 0, z);
+    this.scene.add(group);
+    this.effects.push({
+      mesh: group,
+      age: 0,
+      duration: 0.7,
+      onUpdate: (t, eff) => {
+        core.position.y = Math.max(0.6, 4.2 * (1 - Math.min(1, t * 2.4)));
+        const expand = 0.7 + t * 0.45;
+        dome.scale.set(expand, expand, 1);
+        eff.mesh.traverse((o) => {
+          if (o.isMesh && o.material) {
+            o.material.opacity = (1 - t) * 0.85;
+          }
+        });
+      },
+    });
+  }
+
+  spawnPoisonCloud(x, z, radius = 4.2) {
+    this.spawnShockwave(x, z, 0x22c55e, radius * 1.1);
+    const cloud = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 0.88, radius * 0.95, 1.5, 24, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0x16a34a,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.45,
+      })
+    );
+    cloud.position.set(x, 0.8, z);
+    this.scene.add(cloud);
+    this.effects.push({
+      mesh: cloud,
+      age: 0,
+      duration: 1.6,
+      onUpdate: (t, eff) => {
+        eff.mesh.rotation.y += 0.04;
+        eff.mesh.scale.set(0.85 + t * 0.25, 1, 0.85 + t * 0.25);
+        eff.mesh.material.opacity = (1 - t) * 0.45;
+      },
+    });
+  }
+
+  spawnChainLightning(points) {
+    if (!points || points.length < 2) return;
+    const pts3 = points.map((p) => new THREE.Vector3(p.x, 1.4, p.z));
+    const geo = new THREE.BufferGeometry().setFromPoints(pts3);
+    const mat = new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 1 });
+    const line = new THREE.Line(geo, mat);
+    this.scene.add(line);
+    for (const p of points.slice(1)) {
+      this.spawnShockwave(p.x, p.z, 0x38bdf8, 2.0);
+    }
+    this.effects.push({
+      mesh: line,
+      age: 0,
+      duration: 0.35,
+      onUpdate: (t, eff) => {
+        eff.mesh.material.opacity = 1 - t;
+      },
+    });
+  }
+
+  spawnStealthSmoke(x, z) {
+    this.spawnShockwave(x, z, 0xa855f7, 2.2);
+  }
+
   spawnLevelUp(x, z) {
     this.spawnShockwave(x, z, 0xffd43b, 3.8);
     const beam = new THREE.Mesh(
@@ -279,8 +420,10 @@ export class VFXManager {
       eff.age += dt;
       if (eff.age >= eff.duration) {
         this.scene.remove(eff.mesh);
-        eff.mesh.geometry.dispose();
-        eff.mesh.material.dispose();
+        eff.mesh.traverse((o) => {
+          if (o.geometry) o.geometry.dispose();
+          if (o.material) o.material.dispose();
+        });
         this.effects.splice(i, 1);
         continue;
       }

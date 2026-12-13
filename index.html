@@ -19,7 +19,7 @@
       <div class="top-left-hud">
         <div class="player-card panel">
           <div class="player-header">
-            <span class="class-badge">SAVAŞÇI · <strong id="player-level-badge">Lv.1</strong></span>
+            <span id="player-class-badge" class="class-badge">SAVAŞÇI · <strong id="player-level-badge">Lv.1</strong></span>
             <span id="player-weapon-label" class="weapon-badge">+0 Savaş Kılıcı</span>
           </div>
           <div class="bar-row">
@@ -69,6 +69,12 @@
           <div class="quest-header">📜 Görevler</div>
           <div id="quest-list" class="quest-list"></div>
         </div>
+
+        <!-- Party Members HUD -->
+        <div id="party-hud" class="quest-card panel hidden">
+          <div class="quest-header">🛡️ Parti Üyeleri</div>
+          <div id="party-hud-list" class="party-hud-list"></div>
+        </div>
       </div>
 
       <!-- Top-Right: Minimap & Utility Buttons -->
@@ -87,6 +93,8 @@
           <button id="btn-town" class="hud-btn" type="button" title="Güvenli Şehre Işınlan (T)">🏰 Town <kbd>T</kbd></button>
           <button id="btn-mount" class="hud-btn" type="button" title="Ata Bin / İn (H)">🐎 At <kbd>H</kbd></button>
           <button id="btn-inventory" class="hud-btn" type="button" title="Envanter (I)">🎒 Envanter <kbd>I</kbd></button>
+          <button id="btn-social" class="hud-btn" type="button" title="Parti, Klan &amp; Çevrimiçi Oyuncular (P)">👥 Parti/Klan <kbd>P</kbd></button>
+          <button id="btn-switch-char" class="hud-btn" type="button" title="Hesap &amp; Karakter Değiştir">👤 Çar/Hesap</button>
           <button id="btn-sound" class="hud-btn" type="button" title="Sesi Aç/Kapat">Ses: Açık</button>
           <button id="btn-reset-save" class="hud-btn danger-btn" type="button" title="Kayıtlı Oyunu Sıfırla">Sıfırla</button>
         </div>
@@ -246,6 +254,129 @@
 
       <!-- Drakensang-Style Comparison Hover Tooltip -->
       <div id="item-tooltip" class="item-tooltip hidden"></div>
+
+      <!-- Compact World / Party / Clan Chat (Bottom-Left) -->
+      <div id="chat-box" class="chat-box panel">
+        <div id="chat-log" class="chat-log"></div>
+        <div class="chat-input-row">
+          <select id="chat-channel" class="chat-select">
+            <option value="world">Genel</option>
+            <option value="party">Parti</option>
+            <option value="clan">Klan</option>
+          </select>
+          <input id="chat-input" class="chat-input" type="text" placeholder="Sohbet yaz (Enter)..." maxlength="160" />
+        </div>
+      </div>
+
+      <!-- Draggable Social Panel: Online Players, Party & Clan -->
+      <div id="social-panel" class="docked-window npc-dock panel hidden" role="dialog" aria-labelledby="social-title">
+        <div class="modal-header drag-handle">
+          <h2 id="social-title">👥 Parti, Klan &amp; Çevrimiçi Oyuncular</h2>
+          <button class="close-btn" data-close="social-panel" type="button">&times;</button>
+        </div>
+        <div class="social-sections">
+          <div class="social-card">
+            <div class="bs-col-title">🌐 Aynı Dünyadaki Oyuncular</div>
+            <div id="online-players-list" class="social-list"></div>
+          </div>
+          <div class="social-two-col">
+            <div class="social-card">
+              <div class="bs-col-title">🛡️ Parti</div>
+              <div id="party-detail-box" class="social-list"></div>
+              <button id="btn-party-leave" class="hud-btn danger-btn hidden" type="button" style="margin-top:6px;">Partiden Ayrıl</button>
+            </div>
+            <div class="social-card">
+              <div class="bs-col-title">🏰 Klan</div>
+              <div id="clan-detail-box" class="social-list"></div>
+              <div id="clan-create-row" class="clan-create-row">
+                <input id="clan-name-input" class="auth-input" type="text" placeholder="Klan adı..." maxlength="18" />
+                <button id="btn-clan-create" class="upgrade-btn" type="button">Klan Kur</button>
+              </div>
+              <button id="btn-clan-leave" class="hud-btn danger-btn hidden" type="button" style="margin-top:6px;">Klandan Ayrıl</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Incoming Party / Clan Invite Banner -->
+      <div id="invite-modal" class="invite-banner panel hidden">
+        <div id="invite-text" class="invite-text">Parti daveti!</div>
+        <div class="invite-actions">
+          <button id="btn-invite-accept" class="upgrade-btn" type="button">Kabul Et</button>
+          <button id="btn-invite-decline" class="hud-btn danger-btn" type="button">Reddet</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Account Login / Register & Character Select/Create Screen -->
+    <div id="auth-screen" class="auth-backdrop">
+      <div class="auth-container panel">
+        <div class="auth-header">
+          <h1>⚔️ Metin &amp; Drakensang RPG</h1>
+          <p class="modal-sub" style="margin:2px 0 0;">Çevrimdışı Hesap Sistemi · Aynı Ağda Çoklu Tarayıcı Desteği</p>
+        </div>
+
+        <!-- Step 1: Account Login / Register -->
+        <div id="auth-step-login" class="auth-step">
+          <div class="auth-form-grid">
+            <div class="auth-card">
+              <h3>🔐 Giriş Yap / Hesap Aç</h3>
+              <label class="auth-label">Kullanıcı Adı</label>
+              <input id="auth-username" class="auth-input" type="text" placeholder="Örn: oyuncu1" maxlength="20" />
+              <label class="auth-label">Şifre</label>
+              <input id="auth-password" class="auth-input" type="password" placeholder="Şifre..." maxlength="24" />
+              <div id="auth-error" class="auth-error hidden"></div>
+              <div class="auth-btn-row">
+                <button id="btn-login" class="upgrade-btn" type="button">Giriş Yap</button>
+                <button id="btn-register" class="evolve-btn" type="button">Yeni Hesap Aç</button>
+              </div>
+            </div>
+
+            <div class="auth-card">
+              <h3>📋 Mevcut Hesaplar</h3>
+              <p class="modal-sub" style="text-align:left;margin:0 0 6px;">Farklı tarayıcıda başka bir hesap seçip veya açıp aynı dünyaya girebilirsin:</p>
+              <div id="saved-accounts-list" class="saved-accounts-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 2: Character Selection & Creation -->
+        <div id="auth-step-chars" class="auth-step hidden">
+          <div class="char-step-top">
+            <div>Hesap: <strong id="active-account-name" class="gold-text"></strong></div>
+            <button id="btn-logout" class="hud-btn danger-btn" type="button">Hesap Değiştir / Çıkış</button>
+          </div>
+
+          <h3 style="margin:6px 0;">🧙 Mevcut Karakterlerin</h3>
+          <div id="char-list" class="char-grid"></div>
+
+          <div class="char-create-box">
+            <h3 style="margin:0 0 8px;">✨ Yeni Karakter Oluştur</h3>
+            <div class="char-name-row">
+              <input id="new-char-name" class="auth-input" type="text" placeholder="Karakter adı yaz..." maxlength="18" />
+              <button id="btn-create-char" class="upgrade-btn" type="button">Oluştur &amp; Başla</button>
+            </div>
+            <div id="class-picker" class="class-picker-grid">
+              <div class="class-option selected" data-class="warrior">
+                <div class="co-head">⚔️ SAVAŞÇI</div>
+                <div class="co-sub">Yakın Dövüş / Tank</div>
+                <div class="co-desc">Hava Kılıcı, Kılıç Çevirme, Hamle, Yer Sarsıntısı, Ejderha Kükremesi</div>
+              </div>
+              <div class="class-option" data-class="ninja">
+                <div class="co-head">🗡️ NİNJA</div>
+                <div class="co-sub">Metin2 Suikastçı</div>
+                <div class="co-desc">Kamuflaj (35sn görünmezlik), Suikast, Bıçak Çevirme, Zehirli Bulut, Hızlı Saldırı</div>
+              </div>
+              <div class="class-option" data-class="mage">
+                <div class="co-head">🔮 MAGE</div>
+                <div class="co-sub">Knight Online Büyücü</div>
+                <div class="co-desc">Uzaktan büyü, Ateş Topu, Süper Nova, Buz Novası, Şimşek, Büyü Kalkanı</div>
+              </div>
+            </div>
+            <div id="char-error" class="auth-error hidden"></div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 

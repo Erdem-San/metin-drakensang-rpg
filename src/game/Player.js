@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  CLASSES,
   DUNGEONS,
   ITEM_TEMPLATES,
   MAP_BOUNDS,
@@ -14,7 +15,7 @@ import { MeshFactory } from './MeshFactory.js';
 import { soundFX } from './SoundFX.js';
 
 export class Player {
-  constructor(scene, world, inventory, vfx, onToast, onLevelUp = null, onDeath = null) {
+  constructor(scene, world, inventory, vfx, onToast, onLevelUp = null, onDeath = null, classId = 'warrior') {
     this.scene = scene;
     this.world = world;
     this.inventory = inventory;
@@ -23,9 +24,12 @@ export class Player {
     this.onLevelUp = onLevelUp;
     this.onDeath = onDeath;
 
+    this.classId = CLASSES[classId] ? classId : 'warrior';
     this.level = 1;
     this.xp = 0;
     this.currentDungeonId = null;
+    this.partyId = null;
+    this.clanName = null;
 
     this.x = PLAYER_SPAWN.x;
     this.z = PLAYER_SPAWN.z;
@@ -46,42 +50,73 @@ export class Player {
     this.swingAnimTimer = 0;
     this.whirlAnimTimer = 0;
 
-    this.cooldowns = { aura: 0, whirl: 0, dash: 0, earthshatter: 0, dragonroar: 0 };
+    this.cooldowns = {};
     this.auraTimer = 0;
+    this.stealthTimer = 0;
+    this.arcaneShieldTimer = 0;
     this.dashState = null;
 
-    this.keys = new Set();
+    this.onEnemyDamageCallback = null;
+    this.onActionVfxCallback = null;
 
-    const warrior = MeshFactory.createWarrior();
-    this.mesh = warrior.root;
-    this.riderGroup = warrior.riderGroup;
-    this.horseGroup = warrior.horseGroup;
-    this.horseLegs = warrior.horseLegs || [];
-    this.gltfInst = warrior.gltfInst;
-    this.gltfParts = warrior.gltfParts;
-    this.armorMat = warrior.armorMat;
-    this.helmetMesh = warrior.helmetMesh;
-    this.helmetMat = warrior.helmetMat;
-    this.helmHorns = warrior.helmHorns;
-    this.shieldGroup = warrior.shieldGroup;
-    this.shieldMat = warrior.shieldMat;
-    this.swordPivot = warrior.swordPivot;
-    this.bladeGroup = warrior.bladeGroup;
-    this.bladeMat = warrior.bladeMat;
-    this.mythicSwordDecor = warrior.mythicSwordDecor;
-    this.swordLight = warrior.swordLight;
-    this.weaponAuraSparks = warrior.weaponAuraSparks;
-    this.weaponAuraMat = warrior.weaponAuraMat;
-    this.lightBeams = warrior.lightBeams;
-    this.beamMat = warrior.beamMat;
-    this.lightningGroup = warrior.lightningGroup;
+    this.keys = new Set();
     this.isMovingFrame = false;
 
+    this.mesh = null;
+    this.buildCharacterRig(this.classId);
+  }
+
+  buildCharacterRig(classId) {
+    if (this.mesh) {
+      this.scene.remove(this.mesh);
+    }
+    this.classId = CLASSES[classId] ? classId : 'warrior';
+    const rig = MeshFactory.createClassCharacter(this.classId);
+    this.mesh = rig.root;
+    this.riderGroup = rig.riderGroup;
+    this.horseGroup = rig.horseGroup;
+    this.horseLegs = rig.horseLegs || [];
+    this.gltfInst = rig.gltfInst;
+    this.gltfParts = rig.gltfParts;
+    this.armorMat = rig.armorMat;
+    this.helmetMesh = rig.helmetMesh;
+    this.helmetMat = rig.helmetMat;
+    this.helmHorns = rig.helmHorns;
+    this.shieldGroup = rig.shieldGroup;
+    this.shieldMat = rig.shieldMat;
+    this.swordPivot = rig.swordPivot;
+    this.bladeGroup = rig.bladeGroup;
+    this.bladeMat = rig.bladeMat;
+    this.mythicSwordDecor = rig.mythicSwordDecor;
+    this.swordLight = rig.swordLight;
+    this.arcaneShieldMesh = rig.arcaneShieldMesh;
+    this.weaponAuraSparks = rig.weaponAuraSparks;
+    this.weaponAuraMat = rig.weaponAuraMat;
+    this.lightBeams = rig.lightBeams;
+    this.beamMat = rig.beamMat;
+    this.lightningGroup = rig.lightningGroup;
+
+    this.horseGroup.visible = this.mounted;
+    this.riderGroup.position.y = this.mounted ? 0.84 : 0;
     this.mesh.position.set(this.x, 0, this.z);
     this.mesh.rotation.y = this.yaw;
     this.scene.add(this.mesh);
-
     this.updateGearVisuals(0);
+  }
+
+  setClass(classId) {
+    const next = CLASSES[classId] ? classId : 'warrior';
+    if (next !== this.classId) {
+      this.buildCharacterRig(next);
+    }
+    this.cooldowns = {};
+    this.auraTimer = 0;
+    this.stealthTimer = 0;
+    this.arcaneShieldTimer = 0;
+  }
+
+  getClassSpec() {
+    return CLASSES[this.classId] || CLASSES.warrior;
   }
 
   get inDungeon() {
@@ -90,6 +125,7 @@ export class Player {
 
   serialize() {
     return {
+      classId: this.classId,
       level: this.level,
       xp: this.xp,
       hp: this.hp,
@@ -103,54 +139,71 @@ export class Player {
 
   deserialize(data) {
     if (!data) return;
-    if (typeof data.level === 'number') this.level = Math.max(1, data.level);
-    if (typeof data.xp === 'number') this.xp = Math.max(0, data.xp);
-    if (typeof data.x === 'number') this.x = data.x;
-    if (typeof data.z === 'number') this.z = data.z;
-    this.currentDungeonId = data.currentDungeonId && DUNGEONS[data.currentDungeonId] ? data.currentDungeonId : null;
-    if (typeof data.hp === 'number') this.hp = Math.min(this.getMaxHp(), Math.max(1, data.hp));
-    if (typeof data.mp === 'number') this.mp = Math.min(this.getMaxMp(), Math.max(0, data.mp));
-    if (data.mounted) {
-      this.mounted = true;
-      this.horseGroup.visible = true;
-      this.riderGroup.position.y = 0.84;
+    if (data.classId && CLASSES[data.classId]) {
+      this.setClass(data.classId);
     }
+    this.level = typeof data.level === 'number' ? Math.max(1, data.level) : 1;
+    this.xp = typeof data.xp === 'number' ? Math.max(0, data.xp) : 0;
+    this.x = typeof data.x === 'number' ? data.x : PLAYER_SPAWN.x;
+    this.z = typeof data.z === 'number' ? data.z : PLAYER_SPAWN.z;
+    this.currentDungeonId = data.currentDungeonId && DUNGEONS[data.currentDungeonId] ? data.currentDungeonId : null;
+    this.hp = typeof data.hp === 'number' ? Math.min(this.getMaxHp(), Math.max(1, data.hp)) : this.getMaxHp();
+    this.mp = typeof data.mp === 'number' ? Math.min(this.getMaxMp(), Math.max(0, data.mp)) : this.getMaxMp();
+    this.mounted = Boolean(data.mounted);
+    this.horseGroup.visible = this.mounted;
+    this.riderGroup.position.y = this.mounted ? 0.84 : 0;
     this.mesh.position.set(this.x, 0, this.z);
+    this.updateGearVisuals(0);
   }
 
   getMaxHp() {
-    return (
+    const raw =
       PLAYER_CONFIG.baseMaxHp +
       (this.level - 1) * PLAYER_CONFIG.hpPerLevel +
-      this.inventory.getTotalStats().hp
-    );
+      this.inventory.getTotalStats().hp;
+    return Math.round(raw * this.getClassSpec().hpMult);
   }
 
   getMaxMp() {
-    return PLAYER_CONFIG.baseMaxMp + (this.level - 1) * PLAYER_CONFIG.mpPerLevel;
+    const raw = PLAYER_CONFIG.baseMaxMp + (this.level - 1) * PLAYER_CONFIG.mpPerLevel;
+    return Math.round(raw * this.getClassSpec().mpMult);
   }
 
   getDefense() {
-    return (
+    const raw =
       PLAYER_CONFIG.baseDefense +
       (this.level - 1) * PLAYER_CONFIG.defPerLevel +
-      this.inventory.getTotalStats().def
-    );
+      this.inventory.getTotalStats().def;
+    return Math.round(raw * this.getClassSpec().defMult);
   }
 
   getMoveSpeed() {
-    const base = PLAYER_CONFIG.moveSpeed + this.inventory.getTotalStats().speed;
-    return this.mounted ? base * PLAYER_CONFIG.mountedSpeedBonus : base;
+    const base = PLAYER_CONFIG.moveSpeed + this.getClassSpec().speedBonus + this.inventory.getTotalStats().speed;
+    const stealthBoost = this.stealthTimer > 0 ? 1.15 : 1.0;
+    return (this.mounted ? base * PLAYER_CONFIG.mountedSpeedBonus : base) * stealthBoost;
+  }
+
+  getAttackCooldown() {
+    return this.getClassSpec().attackCooldown || PLAYER_CONFIG.attackCooldown;
+  }
+
+  getAttackRange(enemy = null) {
+    const spec = this.getClassSpec();
+    if (spec.isRanged) return spec.attackRange;
+    if (enemy && enemy.type === 'metin') return PLAYER_CONFIG.metinAttackRange;
+    return spec.attackRange || PLAYER_CONFIG.attackRange;
   }
 
   getAttackPower() {
     const base =
-      PLAYER_CONFIG.baseAttack +
-      (this.level - 1) * PLAYER_CONFIG.atkPerLevel +
-      this.inventory.getTotalStats().atk;
+      (PLAYER_CONFIG.baseAttack +
+        (this.level - 1) * PLAYER_CONFIG.atkPerLevel +
+        this.inventory.getTotalStats().atk) *
+      this.getClassSpec().atkMult;
     const mountedBonus = this.mounted ? 1.12 : 1.0;
     const auraBonus = this.auraTimer > 0 ? SKILLS.aura.damageMultiplier : 1.0;
-    return Math.round(base * mountedBonus * auraBonus);
+    const shieldBonus = this.arcaneShieldTimer > 0 ? SKILLS.arcane_shield.damageMultiplier : 1.0;
+    return Math.round(base * mountedBonus * auraBonus * shieldBonus);
   }
 
   gainXp(amount) {
@@ -316,6 +369,23 @@ export class Player {
     this.moveDest = null;
   }
 
+  emitActionVfx(kind, payload = {}) {
+    if (this.onActionVfxCallback) {
+      this.onActionVfxCallback(kind, payload);
+    }
+  }
+
+  consumeStealthBonus() {
+    if (this.stealthTimer > 0) {
+      this.stealthTimer = 0;
+      this.vfx.spawnStealthSmoke(this.x, this.z);
+      this.vfx.spawnFloatingText(this.x, 2.5, this.z, 'Suikast Sürprizi! (+%55)', 'skill-hit');
+      this.emitActionVfx('stealth_smoke', { x: this.x, z: this.z });
+      return 1.55;
+    }
+    return 1.0;
+  }
+
   useSkill(skillId, enemies, isSpaceCleave = false) {
     if (this.dead) return;
 
@@ -326,16 +396,14 @@ export class Player {
         return;
       }
       if (this.targetEnemy && this.targetEnemy.alive) {
-        const range =
-          this.targetEnemy.type === 'metin'
-            ? PLAYER_CONFIG.metinAttackRange
-            : PLAYER_CONFIG.attackRange;
+        const range = this.getAttackRange(this.targetEnemy);
         if (Math.hypot(this.targetEnemy.x - this.x, this.targetEnemy.z - this.z) <= range) {
           this.performBasicAttack(this.targetEnemy);
           return;
         }
       }
-      const closest = enemies.findClosestInRange(this.x, this.z, PLAYER_CONFIG.cleaveRadius, this.currentDungeonId);
+      const searchR = this.getClassSpec().isRanged ? this.getAttackRange() : PLAYER_CONFIG.cleaveRadius;
+      const closest = enemies.findClosestInRange(this.x, this.z, searchR, this.currentDungeonId);
       if (closest) {
         this.targetEnemy = closest;
         this.performBasicAttack(closest);
@@ -366,11 +434,13 @@ export class Player {
     this.mp -= spec.mpCost;
     this.cooldowns[skillId] = spec.cooldown;
 
+    // --- WARRIOR SKILLS ---
     if (skillId === 'aura') {
       this.auraTimer = spec.duration;
       soundFX.playAura();
       this.vfx.spawnShockwave(this.x, this.z, 0x00f0ff, 2.4);
       this.vfx.spawnFloatingText(this.x, 2.3, this.z, 'Hava Kılıcı (60s)!', 'aura-hit');
+      this.emitActionVfx('shockwave', { x: this.x, z: this.z, color: 0x00f0ff, scale: 2.4 });
       return;
     }
 
@@ -378,6 +448,7 @@ export class Player {
       soundFX.playWhirl();
       this.whirlAnimTimer = 0.34;
       this.vfx.spawnWhirlwind(this.x, this.z, spec.radius, this.auraTimer > 0);
+      this.emitActionVfx('whirlwind', { x: this.x, z: this.z, radius: spec.radius, isAura: this.auraTimer > 0 });
       const dmg = Math.round(this.getAttackPower() * spec.damageMultiplier);
       const hits = enemies.getAliveInRadius(this.x, this.z, spec.radius, this.currentDungeonId);
       for (const e of hits) {
@@ -391,6 +462,7 @@ export class Player {
       this.swingAnimTimer = 0.28;
       this.vfx.spawnEarthshatter(this.x, this.z, spec.radius);
       this.vfx.spawnFloatingText(this.x, 2.5, this.z, 'Yer Sarsıntısı!', 'stun-hit');
+      this.emitActionVfx('earthshatter', { x: this.x, z: this.z, radius: spec.radius });
       const dmg = Math.round(this.getAttackPower() * spec.damageMultiplier);
       const hits = enemies.getAliveInRadius(this.x, this.z, spec.radius, this.currentDungeonId);
       for (const e of hits) {
@@ -404,6 +476,7 @@ export class Player {
       this.swingAnimTimer = 0.28;
       this.vfx.spawnDragonRoar(this.x, this.z, spec.radius);
       this.vfx.spawnFloatingText(this.x, 2.5, this.z, 'Ejderha Kükremesi!', 'skill-hit');
+      this.emitActionVfx('dragonroar', { x: this.x, z: this.z, radius: spec.radius });
       const dmg = Math.round(this.getAttackPower() * spec.damageMultiplier);
       const hits = enemies.getAliveInRadius(this.x, this.z, spec.radius, this.currentDungeonId);
       for (const e of hits) {
@@ -413,7 +486,7 @@ export class Player {
     }
 
     if (skillId === 'dash') {
-      let target =
+      const target =
         this.targetEnemy &&
         this.targetEnemy.alive &&
         Math.hypot(this.targetEnemy.x - this.x, this.targetEnemy.z - this.z) <= spec.maxDistance + 2
@@ -440,6 +513,7 @@ export class Player {
       soundFX.playDash();
       this.vfx.spawnShockwave(this.x, this.z, 0xffaa33, 1.8);
       this.dashState = {
+        kind: 'dash',
         startX: this.x,
         startZ: this.z,
         endX,
@@ -448,23 +522,253 @@ export class Player {
         duration: 0.16,
         hitTarget: target,
       };
+      return;
+    }
+
+    // --- NINJA SKILLS (METIN2) ---
+    if (skillId === 'stealth') {
+      this.stealthTimer = spec.duration;
+      soundFX.playAura();
+      this.vfx.spawnStealthSmoke(this.x, this.z);
+      this.vfx.spawnFloatingText(this.x, 2.4, this.z, `Kamuflaj (${spec.duration}s)`, 'aura-hit');
+      this.emitActionVfx('stealth_smoke', { x: this.x, z: this.z });
+      return;
+    }
+
+    if (skillId === 'rolling_dagger') {
+      const stealthMult = this.consumeStealthBonus();
+      soundFX.playWhirl();
+      this.whirlAnimTimer = 0.34;
+      this.vfx.spawnWhirlwind(this.x, this.z, spec.radius, true);
+      this.emitActionVfx('whirlwind', { x: this.x, z: this.z, radius: spec.radius, isAura: true });
+      const dmg = Math.round(this.getAttackPower() * spec.damageMultiplier * stealthMult);
+      const hits = enemies.getAliveInRadius(this.x, this.z, spec.radius, this.currentDungeonId);
+      for (const e of hits) {
+        this.applyDamageToEnemy(e, dmg, 'skill-hit', 1.6);
+      }
+      return;
+    }
+
+    if (skillId === 'poison_cloud') {
+      const stealthMult = this.consumeStealthBonus();
+      const target =
+        this.targetEnemy &&
+        this.targetEnemy.alive &&
+        Math.hypot(this.targetEnemy.x - this.x, this.targetEnemy.z - this.z) <= spec.range + 2
+          ? this.targetEnemy
+          : enemies.findClosestInRange(this.x, this.z, spec.range, this.currentDungeonId);
+      const tx = target ? target.x : this.x + Math.sin(this.yaw) * 5.0;
+      const tz = target ? target.z : this.z + Math.cos(this.yaw) * 5.0;
+      if (target) this.yaw = Math.atan2(tx - this.x, tz - this.z);
+      this.swingAnimTimer = 0.25;
+      soundFX.playEarthshatter();
+      this.vfx.spawnPoisonCloud(tx, tz, spec.radius);
+      this.emitActionVfx('poison_cloud', { x: tx, z: tz, radius: spec.radius });
+      const dmg = Math.round(this.getAttackPower() * spec.damageMultiplier * stealthMult);
+      const tickDmg = Math.max(8, Math.round(this.getAttackPower() * 0.45));
+      const hits = enemies.getAliveInRadius(tx, tz, spec.radius, this.currentDungeonId);
+      for (const e of hits) {
+        this.applyDamageToEnemy(e, dmg, 'poison-hit', 0.3, { poison: spec.poisonDuration, poisonDmg: tickDmg });
+        if (e.alive && e.type !== 'metin') {
+          e.applyPoison(spec.poisonDuration, tickDmg);
+        }
+      }
+      return;
+    }
+
+    if (skillId === 'ambush' || skillId === 'fast_attack') {
+      const target =
+        this.targetEnemy &&
+        this.targetEnemy.alive &&
+        Math.hypot(this.targetEnemy.x - this.x, this.targetEnemy.z - this.z) <= spec.maxDistance + 2
+          ? this.targetEnemy
+          : enemies.findClosestInRange(this.x, this.z, spec.maxDistance, this.currentDungeonId);
+
+      let endX;
+      let endZ;
+      if (target) {
+        this.targetEnemy = target;
+        const dx = target.x - this.x;
+        const dz = target.z - this.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        // Ambush blinks right behind target if monster, fast_attack dashes right into it
+        const offset = skillId === 'ambush' && target.type !== 'metin' ? dist + 1.1 : Math.max(0, dist - 1.25);
+        endX = this.x + (dx / dist) * offset;
+        endZ = this.z + (dz / dist) * offset;
+        this.yaw = Math.atan2(dx, dz);
+      } else {
+        endX = this.x + Math.sin(this.yaw) * 5.0;
+        endZ = this.z + Math.cos(this.yaw) * 5.0;
+      }
+
+      soundFX.playDash();
+      this.vfx.spawnStealthSmoke(this.x, this.z);
+      this.dashState = {
+        kind: skillId,
+        startX: this.x,
+        startZ: this.z,
+        endX,
+        endZ,
+        elapsed: 0,
+        duration: 0.13,
+        hitTarget: target,
+        enemiesRef: enemies,
+      };
+      return;
+    }
+
+    // --- MAGE SKILLS (KNIGHT ONLINE) ---
+    if (skillId === 'arcane_shield') {
+      this.arcaneShieldTimer = spec.duration;
+      soundFX.playAura();
+      this.vfx.spawnShockwave(this.x, this.z, 0x38bdf8, 2.8);
+      this.vfx.spawnFloatingText(this.x, 2.4, this.z, `Büyü Kalkanı (${spec.duration}s)!`, 'aura-hit');
+      this.emitActionVfx('shockwave', { x: this.x, z: this.z, color: 0x38bdf8, scale: 2.8 });
+      return;
+    }
+
+    if (skillId === 'fireball') {
+      const target =
+        this.targetEnemy &&
+        this.targetEnemy.alive &&
+        Math.hypot(this.targetEnemy.x - this.x, this.targetEnemy.z - this.z) <= spec.range + 2
+          ? this.targetEnemy
+          : enemies.findClosestInRange(this.x, this.z, spec.range, this.currentDungeonId);
+      const tx = target ? target.x : this.x + Math.sin(this.yaw) * 10;
+      const tz = target ? target.z : this.z + Math.cos(this.yaw) * 10;
+      this.yaw = Math.atan2(tx - this.x, tz - this.z);
+      this.swingAnimTimer = 0.25;
+      soundFX.playDragonRoar();
+      const dmg = Math.round(this.getAttackPower() * spec.damageMultiplier);
+      this.vfx.spawnProjectile(this.x, this.z, tx, tz, 0xff5500, 0.36, 0.24, () => {
+        this.vfx.spawnShockwave(tx, tz, 0xff4500, 2.6);
+        const hits = enemies.getAliveInRadius(tx, tz, spec.radius, this.currentDungeonId);
+        for (const e of hits) {
+          this.applyDamageToEnemy(e, dmg, 'skill-hit', 0.55);
+        }
+      });
+      this.emitActionVfx('projectile', { fromX: this.x, fromZ: this.z, toX: tx, toZ: tz, color: 0xff5500, size: 0.36 });
+      return;
+    }
+
+    if (skillId === 'super_nova' || skillId === 'frost_nova') {
+      const isFrost = skillId === 'frost_nova';
+      const target =
+        this.targetEnemy &&
+        this.targetEnemy.alive &&
+        Math.hypot(this.targetEnemy.x - this.x, this.targetEnemy.z - this.z) <= spec.range + 2
+          ? this.targetEnemy
+          : enemies.findClosestInRange(this.x, this.z, spec.range, this.currentDungeonId);
+      const tx = target ? target.x : this.x + Math.sin(this.yaw) * 8.5;
+      const tz = target ? target.z : this.z + Math.cos(this.yaw) * 8.5;
+      this.yaw = Math.atan2(tx - this.x, tz - this.z);
+      this.swingAnimTimer = 0.32;
+      if (isFrost) soundFX.playEarthshatter();
+      else soundFX.playDragonRoar();
+
+      this.vfx.spawnNova(tx, tz, spec.radius, isFrost ? 'frost' : 'flame');
+      this.vfx.spawnFloatingText(
+        tx,
+        3.0,
+        tz,
+        isFrost ? '❄️ BUZ NOVASI!' : '☄️ SÜPER NOVA!',
+        isFrost ? 'aura-hit' : 'skill-hit'
+      );
+      this.emitActionVfx('nova', { x: tx, z: tz, radius: spec.radius, kind: isFrost ? 'frost' : 'flame' });
+
+      const dmg = Math.round(this.getAttackPower() * spec.damageMultiplier);
+      const hits = enemies.getAliveInRadius(tx, tz, spec.radius, this.currentDungeonId);
+      for (const e of hits) {
+        this.applyDamageToEnemy(
+          e,
+          dmg,
+          isFrost ? 'aura-hit' : 'skill-hit',
+          0.9,
+          isFrost ? { chill: spec.chillDuration } : {}
+        );
+        if (isFrost && e.alive && e.type !== 'metin') {
+          e.applyChill(spec.chillDuration);
+        }
+      }
+      return;
+    }
+
+    if (skillId === 'chain_lightning') {
+      const primary =
+        this.targetEnemy &&
+        this.targetEnemy.alive &&
+        Math.hypot(this.targetEnemy.x - this.x, this.targetEnemy.z - this.z) <= spec.range + 2
+          ? this.targetEnemy
+          : enemies.findClosestInRange(this.x, this.z, spec.range, this.currentDungeonId);
+      this.swingAnimTimer = 0.25;
+      soundFX.playDash();
+      if (!primary) {
+        const px = this.x + Math.sin(this.yaw) * 9;
+        const pz = this.z + Math.cos(this.yaw) * 9;
+        this.vfx.spawnChainLightning([{ x: this.x, z: this.z }, { x: px, z: pz }]);
+        return;
+      }
+      this.yaw = Math.atan2(primary.x - this.x, primary.z - this.z);
+      const targets = [primary];
+      const nearby = enemies
+        .getAliveInRadius(primary.x, primary.z, 7.0, this.currentDungeonId)
+        .filter((e) => e.uid !== primary.uid)
+        .slice(0, 3);
+      targets.push(...nearby);
+
+      const pts = [{ x: this.x, z: this.z }, ...targets.map((t) => ({ x: t.x, z: t.z }))];
+      this.vfx.spawnChainLightning(pts);
+      this.emitActionVfx('lightning', { points: pts });
+
+      const dmg = Math.round(this.getAttackPower() * spec.damageMultiplier);
+      for (const e of targets) {
+        this.applyDamageToEnemy(e, dmg, 'stun-hit', 0.4, { stun: spec.stunDuration });
+        if (e.alive && e.type !== 'metin') e.stun(spec.stunDuration);
+      }
     }
   }
 
   triggerSwingVfxAndSound() {
+    if (this.getClassSpec().isRanged) {
+      soundFX.playSwing();
+      return;
+    }
     if (this.mounted) {
       soundFX.playMountedSwing();
       this.vfx.spawnMountedSlash(this.x, this.z, this.yaw);
     } else {
       soundFX.playSwing();
-      this.vfx.spawnSlashArc(this.x, this.z, this.yaw, this.auraTimer > 0 ? 0x00f5ff : 0xeef6ff);
+      const slashColor =
+        this.classId === 'ninja' ? 0xc084fc : this.auraTimer > 0 ? 0x00f5ff : 0xeef6ff;
+      this.vfx.spawnSlashArc(this.x, this.z, this.yaw, slashColor);
     }
   }
 
   performSpaceCleave(enemies) {
-    this.attackTimer = PLAYER_CONFIG.attackCooldown;
+    this.attackTimer = this.getAttackCooldown();
     this.swingAnimTimer = 0.24;
 
+    if (this.getClassSpec().isRanged) {
+      // Mage Space fires arcane bolts at up to 3 targets within 11m
+      const hits = enemies.getAliveInRadius(this.x, this.z, 11.0, this.currentDungeonId).slice(0, 3);
+      if (hits.length > 0) {
+        this.yaw = Math.atan2(hits[0].x - this.x, hits[0].z - this.z);
+        if (!this.targetEnemy || !this.targetEnemy.alive) this.targetEnemy = hits[0];
+        soundFX.playSwing();
+        const dmg = this.getAttackPower();
+        for (const e of hits) {
+          this.vfx.spawnProjectile(this.x, this.z, e.x, e.z, 0x38bdf8, 0.24, 0.18, () => {
+            this.applyDamageToEnemy(e, dmg, 'aura-hit', 0.4);
+          });
+          this.emitActionVfx('projectile', { fromX: this.x, fromZ: this.z, toX: e.x, toZ: e.z, color: 0x38bdf8, size: 0.24 });
+        }
+      } else {
+        this.performEmptySwing();
+      }
+      return;
+    }
+
+    const stealthMult = this.consumeStealthBonus();
     const hits = enemies.getAliveInRadius(this.x, this.z, PLAYER_CONFIG.cleaveRadius, this.currentDungeonId);
     if (hits.length > 0) {
       const primary = hits[0];
@@ -473,28 +777,51 @@ export class Player {
     }
 
     this.triggerSwingVfxAndSound();
-    const dmg = this.getAttackPower();
-    const style = this.auraTimer > 0 ? 'aura-hit' : 'basic-hit';
+    const dmg = Math.round(this.getAttackPower() * stealthMult);
+    const style = this.auraTimer > 0 || stealthMult > 1 ? 'aura-hit' : 'basic-hit';
     for (const enemy of hits) {
       this.applyDamageToEnemy(enemy, dmg, style, 0.85);
     }
   }
 
   performEmptySwing() {
-    this.attackTimer = PLAYER_CONFIG.attackCooldown;
+    this.attackTimer = this.getAttackCooldown();
     this.swingAnimTimer = 0.22;
     this.triggerSwingVfxAndSound();
+    if (this.getClassSpec().isRanged) {
+      const tx = this.x + Math.sin(this.yaw) * 10;
+      const tz = this.z + Math.cos(this.yaw) * 10;
+      this.vfx.spawnProjectile(this.x, this.z, tx, tz, 0x38bdf8, 0.22, 0.22);
+      this.emitActionVfx('projectile', { fromX: this.x, fromZ: this.z, toX: tx, toZ: tz, color: 0x38bdf8, size: 0.22 });
+    }
   }
 
   performBasicAttack(enemy) {
-    this.attackTimer = PLAYER_CONFIG.attackCooldown;
+    this.attackTimer = this.getAttackCooldown();
     this.swingAnimTimer = 0.24;
     this.yaw = Math.atan2(enemy.x - this.x, enemy.z - this.z);
     this.triggerSwingVfxAndSound();
-    this.applyDamageToEnemy(enemy, this.getAttackPower(), this.auraTimer > 0 ? 'aura-hit' : 'basic-hit', 0.8);
+
+    if (this.getClassSpec().isRanged) {
+      const dmg = this.getAttackPower();
+      this.vfx.spawnProjectile(this.x, this.z, enemy.x, enemy.z, 0x38bdf8, 0.24, 0.18, () => {
+        this.applyDamageToEnemy(enemy, dmg, 'aura-hit', 0.35);
+      });
+      this.emitActionVfx('projectile', { fromX: this.x, fromZ: this.z, toX: enemy.x, toZ: enemy.z, color: 0x38bdf8, size: 0.24 });
+      return;
+    }
+
+    const stealthMult = this.consumeStealthBonus();
+    const dmg = Math.round(this.getAttackPower() * stealthMult);
+    this.applyDamageToEnemy(
+      enemy,
+      dmg,
+      this.auraTimer > 0 || stealthMult > 1 ? 'aura-hit' : 'basic-hit',
+      0.8
+    );
   }
 
-  applyDamageToEnemy(enemy, rawAmount, styleClass, knockbackStrength = 0.8) {
+  applyDamageToEnemy(enemy, rawAmount, styleClass, knockbackStrength = 0.8, netExtras = {}) {
     if (!enemy || !enemy.alive) return;
 
     // Level-difference scaling: low-level player struggles against much higher-level Metins/Bosses
@@ -515,14 +842,23 @@ export class Player {
     }
     const labelY = enemy.type === 'metin' ? 2.8 : 2.15;
     this.vfx.spawnFloatingText(enemy.x, labelY, enemy.z, `-${finalDmg}${suffix}`, styleClass);
+
+    if (this.onEnemyDamageCallback) {
+      this.onEnemyDamageCallback({
+        uid: enemy.uid,
+        damage: finalDmg,
+        fromX: this.x,
+        fromZ: this.z,
+        knockback: knockbackStrength,
+        ...netExtras,
+      });
+    }
   }
 
   takeDamage(amount, attackerLevel = 1, isBoss = false) {
     if (this.dead || this.invulnTimer > 0) return;
     if (!this.inDungeon && isInsideSafeZone(this.x, this.z)) return;
     const def = this.getDefense();
-    // Standard ARPG Defense + Level Difference Scaling:
-    // High DEF (475) absorbs ~55-75% damage; stripping gear (90 DEF) leaves you taking ~3x-5x more damage!
     const refScale = 60 + attackerLevel * 6;
     const mitigation = def / (def + refScale);
     const levelDiff = attackerLevel - this.level;
@@ -530,7 +866,8 @@ export class Player {
       levelDiff > 0
         ? 1 + Math.min(1.5, levelDiff * 0.04)
         : Math.max(0.55, 1 + levelDiff * 0.02);
-    const reduced = Math.max(3, Math.round(amount * (1 - mitigation) * levelMult));
+    const arcaneMult = this.arcaneShieldTimer > 0 ? 1 - SKILLS.arcane_shield.damageReduction : 1.0;
+    const reduced = Math.max(3, Math.round(amount * (1 - mitigation) * levelMult * arcaneMult));
     this.hp = Math.max(0, this.hp - reduced);
     this.vfx.spawnFloatingText(this.x, 2.0, this.z, `-${reduced}`, 'player-hit');
 
@@ -539,6 +876,7 @@ export class Player {
       this.moveDest = null;
       this.targetEnemy = null;
       this.dashState = null;
+      this.stealthTimer = 0;
       this.mesh.rotation.z = Math.PI / 2;
       soundFX.playDeath();
       if (this.onDeath) this.onDeath();
@@ -723,26 +1061,64 @@ export class Player {
       time
     );
 
-    // Toggle Knight.glb's own built-in Sword, Shield & Helmet
+    // Toggle Class GLB Weapons, Shield & Helmet + Apply Stealth Opacity
     const wLvl = weapon ? weapon.level || 0 : 0;
     const wTpl = weapon ? ITEM_TEMPLATES[weapon.templateId] : null;
     const is2H = Boolean(wTpl && wTpl.twoHanded);
 
-    if (this.gltfParts) {
-      const isHighShield = Boolean(shield && (shield.templateId === 'falcon_shield' || shield.templateId === 'titan_shield'));
-      if (this.gltfParts.shieldRect) this.gltfParts.shieldRect.visible = Boolean(shield && !isHighShield);
-      if (this.gltfParts.shieldSpike) this.gltfParts.shieldSpike.visible = Boolean(shield && isHighShield);
-      if (this.gltfParts.helmet) this.gltfParts.helmet.visible = Boolean(helmet);
-      if (this.gltfParts.sword1H) this.gltfParts.sword1H.visible = Boolean(weapon && !is2H);
-      if (this.gltfParts.sword2H) this.gltfParts.sword2H.visible = Boolean(weapon && is2H);
-      if (this.gltfParts.swordOffhand) this.gltfParts.swordOffhand.visible = false;
-
-      // Shield & Sword get FULL glow opacity; Helmet & Armor keep subtle glow so character stays visible
-      applyNodeTierGlow(isHighShield ? this.gltfParts.shieldSpike : this.gltfParts.shieldRect, shield ? shield.level : 0, true);
-      applyNodeTierGlow(this.gltfParts.helmet, helmet ? helmet.level : 0, false);
-      const activeGltfSword = is2H ? this.gltfParts.sword2H : this.gltfParts.sword1H;
-      applyNodeTierGlow(activeGltfSword, wLvl, true, this.auraTimer > 0);
+    if (this.arcaneShieldMesh) {
+      this.arcaneShieldMesh.visible = this.arcaneShieldTimer > 0;
+      if (this.arcaneShieldMesh.visible) {
+        this.arcaneShieldMesh.rotation.y = time * 1.4;
+      }
     }
+
+    if (this.gltfParts) {
+      if (this.classId === 'ninja') {
+        if (this.gltfParts.mainWeapon) this.gltfParts.mainWeapon.visible = Boolean(weapon);
+        if (this.gltfParts.offWeapon) this.gltfParts.offWeapon.visible = Boolean(weapon);
+        applyNodeTierGlow(this.gltfParts.mainWeapon, wLvl, true);
+        applyNodeTierGlow(this.gltfParts.offWeapon, wLvl, true);
+        applyNodeTierGlow(this.gltfParts.head, helmet ? helmet.level : 0, false);
+      } else if (this.classId === 'mage') {
+        const useBook = Boolean(shield);
+        if (this.gltfParts.staff2H) this.gltfParts.staff2H.visible = Boolean(weapon && !useBook);
+        if (this.gltfParts.wand1H) this.gltfParts.wand1H.visible = Boolean(weapon && useBook);
+        if (this.gltfParts.spellbookOpen) this.gltfParts.spellbookOpen.visible = Boolean(useBook);
+        if (this.gltfParts.helmet) this.gltfParts.helmet.visible = Boolean(helmet);
+        applyNodeTierGlow(useBook ? this.gltfParts.wand1H : this.gltfParts.staff2H, wLvl, true, this.arcaneShieldTimer > 0);
+        applyNodeTierGlow(this.gltfParts.spellbookOpen, shield ? shield.level : 0, true);
+        applyNodeTierGlow(this.gltfParts.helmet, helmet ? helmet.level : 0, false);
+      } else {
+        const isHighShield = Boolean(shield && (shield.templateId === 'falcon_shield' || shield.templateId === 'titan_shield'));
+        if (this.gltfParts.shieldRect) this.gltfParts.shieldRect.visible = Boolean(shield && !isHighShield);
+        if (this.gltfParts.shieldSpike) this.gltfParts.shieldSpike.visible = Boolean(shield && isHighShield);
+        if (this.gltfParts.helmet) this.gltfParts.helmet.visible = Boolean(helmet);
+        if (this.gltfParts.sword1H) this.gltfParts.sword1H.visible = Boolean(weapon && !is2H);
+        if (this.gltfParts.sword2H) this.gltfParts.sword2H.visible = Boolean(weapon && is2H);
+        if (this.gltfParts.swordOffhand) this.gltfParts.swordOffhand.visible = false;
+
+        // Shield & Sword get FULL glow opacity; Helmet & Armor keep subtle glow so character stays visible
+        applyNodeTierGlow(isHighShield ? this.gltfParts.shieldSpike : this.gltfParts.shieldRect, shield ? shield.level : 0, true);
+        applyNodeTierGlow(this.gltfParts.helmet, helmet ? helmet.level : 0, false);
+        const activeGltfSword = is2H ? this.gltfParts.sword2H : this.gltfParts.sword1H;
+        applyNodeTierGlow(activeGltfSword, wLvl, true, this.auraTimer > 0);
+      }
+    }
+
+    // Apply Ninja Stealth (Kamuflaj) transparency across rider meshes
+    const stealthed = this.stealthTimer > 0;
+    this.riderGroup.traverse((o) => {
+      if (o.isMesh && o.material) {
+        if (stealthed) {
+          o.material.transparent = true;
+          o.material.opacity = 0.28;
+        } else if (o.material !== this.beamMat && o.material !== this.arcaneShieldMesh?.material) {
+          o.material.transparent = false;
+          o.material.opacity = 1.0;
+        }
+      }
+    });
 
     this.shieldGroup.visible = Boolean(shield && !this.gltfParts);
     if (shield) {
@@ -816,6 +1192,8 @@ export class Player {
       if (this.cooldowns[k] > 0) this.cooldowns[k] = Math.max(0, this.cooldowns[k] - dt);
     }
     if (this.auraTimer > 0) this.auraTimer = Math.max(0, this.auraTimer - dt);
+    if (this.stealthTimer > 0) this.stealthTimer = Math.max(0, this.stealthTimer - dt);
+    if (this.arcaneShieldTimer > 0) this.arcaneShieldTimer = Math.max(0, this.arcaneShieldTimer - dt);
     if (this.attackTimer > 0) this.attackTimer = Math.max(0, this.attackTimer - dt);
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
 
@@ -872,12 +1250,36 @@ export class Player {
       this.z = resolved.z;
 
       if (t >= 1) {
-        const hit = this.dashState.hitTarget;
+        const dashInfo = this.dashState;
+        const hit = dashInfo.hitTarget;
         this.dashState = null;
-        this.swingAnimTimer = 0.22;
-        if (hit && hit.alive) {
+        this.swingAnimTimer = 0.24;
+
+        if (dashInfo.kind === 'ambush') {
+          const stealthMult = this.consumeStealthBonus();
+          if (hit && hit.alive) {
+            this.yaw = Math.atan2(hit.x - this.x, hit.z - this.z);
+            const bonus = stealthMult > 1 ? SKILLS.ambush.stealthBonusMultiplier : 1.0;
+            const dmg = Math.round(this.getAttackPower() * SKILLS.ambush.damageMultiplier * bonus);
+            this.applyDamageToEnemy(hit, dmg, 'skill-hit', 1.0);
+            this.vfx.spawnSlashArc(this.x, this.z, this.yaw, 0xc084fc);
+            this.vfx.spawnShockwave(hit.x, hit.z, 0xa855f7, 2.2);
+          }
+        } else if (dashInfo.kind === 'fast_attack') {
+          const stealthMult = this.consumeStealthBonus();
+          const dmg = Math.round(this.getAttackPower() * SKILLS.fast_attack.damageMultiplier * stealthMult);
+          const hits = dashInfo.enemiesRef
+            ? dashInfo.enemiesRef.getAliveInRadius(this.x, this.z, SKILLS.fast_attack.radius, this.currentDungeonId)
+            : hit && hit.alive
+              ? [hit]
+              : [];
+          this.vfx.spawnSlashArc(this.x, this.z, this.yaw, 0xc084fc);
+          for (const e of hits) {
+            this.applyDamageToEnemy(e, dmg, 'skill-hit', 0.9);
+          }
+        } else if (hit && hit.alive) {
           const dmg = Math.round(this.getAttackPower() * SKILLS.dash.damageMultiplier);
-          this.applyDamageToEnemy(hit, dmg, 'stun-hit', 1.1);
+          this.applyDamageToEnemy(hit, dmg, 'stun-hit', 1.1, { stun: SKILLS.dash.stunDuration });
           if (hit.type !== 'metin') {
             hit.stun(SKILLS.dash.stunDuration);
             this.vfx.spawnFloatingText(hit.x, 2.55, hit.z, 'SERSEMLEDİ!', 'stun-hit');
@@ -963,10 +1365,7 @@ export class Player {
       if (!this.targetEnemy.alive) {
         this.targetEnemy = null;
       } else {
-        const range =
-          this.targetEnemy.type === 'metin'
-            ? PLAYER_CONFIG.metinAttackRange
-            : PLAYER_CONFIG.attackRange;
+        const range = this.getAttackRange(this.targetEnemy);
         const dx = this.targetEnemy.x - this.x;
         const dz = this.targetEnemy.z - this.z;
         const dist = Math.hypot(dx, dz);
@@ -988,10 +1387,7 @@ export class Player {
     }
 
     if (usingWasd && this.targetEnemy && this.targetEnemy.alive && this.attackTimer <= 0) {
-      const range =
-        this.targetEnemy.type === 'metin'
-          ? PLAYER_CONFIG.metinAttackRange
-          : PLAYER_CONFIG.attackRange;
+      const range = this.getAttackRange(this.targetEnemy);
       if (Math.hypot(this.targetEnemy.x - this.x, this.targetEnemy.z - this.z) <= range) {
         this.performBasicAttack(this.targetEnemy);
       }

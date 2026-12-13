@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import {
   ARMOR_SHOP_STOCK,
+  CLASS_QUICKBARS,
+  CLASSES,
   DEFAULT_QUICKBAR_ORDER,
   DUNGEONS,
   EQUIP_SLOTS,
@@ -24,6 +26,8 @@ import { Player } from './game/Player.js';
 import { Minimap } from './game/Minimap.js';
 import { QuestSystem } from './game/QuestSystem.js';
 import { SaveSystem } from './game/SaveSystem.js';
+import { AccountService } from './game/AccountService.js';
+import { NetworkSync } from './game/NetworkSync.js';
 import { MeshFactory } from './game/MeshFactory.js';
 import { modelLoader } from './game/ModelLoader.js';
 import { soundFX } from './game/SoundFX.js';
@@ -49,7 +53,7 @@ let cameraZoom = 18;
 const MIN_ZOOM = 9;
 const MAX_ZOOM = 36;
 
-// Secondary 3D Renderer for Knight Online Style Character Preview inside Inventory
+// Secondary 3D Renderer for Character Preview inside Inventory
 const previewCanvas = document.getElementById('char-preview-canvas');
 const previewRenderer = new THREE.WebGLRenderer({ canvas: previewCanvas, antialias: true, alpha: true });
 previewRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -62,10 +66,18 @@ previewScene.add(previewKeyLight);
 const previewCam = new THREE.PerspectiveCamera(32, 128 / 176, 0.2, 20);
 previewCam.position.set(0, 1.25, 3.6);
 previewCam.lookAt(0, 1.0, 0);
-const previewWarrior = MeshFactory.createWarrior();
+let previewWarrior = MeshFactory.createClassCharacter('warrior');
 previewScene.add(previewWarrior.root);
 
+function rebuildPreviewRig(classId) {
+  if (previewWarrior && previewWarrior.classId === classId) return;
+  if (previewWarrior) previewScene.remove(previewWarrior.root);
+  previewWarrior = MeshFactory.createClassCharacter(classId);
+  previewScene.add(previewWarrior.root);
+}
+
 // HUD Elements
+const classBadgeEl = document.getElementById('player-class-badge');
 const levelBadge = document.getElementById('player-level-badge');
 const previewLvlTag = document.getElementById('preview-lvl-tag');
 const hpFill = document.getElementById('hp-fill');
@@ -161,7 +173,7 @@ const inventory = new InventorySystem(() => {
 });
 const quests = new QuestSystem(() => renderQuestUI(), showToast);
 const lootSystem = new LootSystem(scene, camera, overlayEl, inventory, vfx, showToast);
-const enemies = new EnemyManager(scene, vfx, lootSystem, showToast, (kind, tier, xp) => {
+const enemies = new EnemyManager(scene, vfx, lootSystem, showToast, (kind, tier, xp, dungeonId, uid) => {
   if (xp) player.gainXp(xp);
   if (kind === 'skeleton') quests.recordEvent('kill_skeleton');
   else if (kind === 'metin') quests.recordEvent('kill_metin');
@@ -169,6 +181,7 @@ const enemies = new EnemyManager(scene, vfx, lootSystem, showToast, (kind, tier,
   else if (kind === 'boss_orc') quests.recordEvent('kill_boss_orc');
   else if (kind === 'ice_golem') quests.recordEvent('kill_ice_golem');
   else if (kind === 'final_boss') quests.recordEvent('kill_final_boss');
+  networkSync.sendEnemyKilled(kind, tier, xp, dungeonId, uid);
 });
 
 function openDeathModal() {
@@ -191,39 +204,440 @@ const player = new Player(
   openDeathModal
 );
 const minimap = new Minimap(document.getElementById('minimap-canvas'));
+const networkSync = new NetworkSync(scene, overlayEl, camera, vfx, enemies, showToast);
+
+player.onEnemyDamageCallback = (payload) => networkSync.sendEnemyHit(payload);
+player.onActionVfxCallback = (kind, payload) => networkSync.sendActionVfx(kind, payload, player.currentDungeonId);
+
+networkSync.onPartyKillCredit = (msg) => {
+  if ((msg.dungeonId || null) !== (player.currentDungeonId || null)) return;
+  if (msg.xp) {
+    const share = Math.max(5, Math.round(msg.xp * 0.8));
+    player.gainXp(share);
+    showToast(`Parti XP Paylaşımı: +${share} XP`);
+  }
+  if (msg.kind === 'skeleton') quests.recordEvent('kill_skeleton');
+  else if (msg.kind === 'metin') quests.recordEvent('kill_metin');
+  else if (msg.kind === 'orc') quests.recordEvent('kill_orc');
+  else if (msg.kind === 'boss_orc') quests.recordEvent('kill_boss_orc');
+  else if (msg.kind === 'ice_golem') quests.recordEvent('kill_ice_golem');
+  else if (msg.kind === 'final_boss') quests.recordEvent('kill_final_boss');
+};
 
 lootSystem.onItemClickRequest = (item) => {
   player.targetLoot(item);
 };
 
-// Load saved progress from localStorage
-const savedState = SaveSystem.load();
-if (savedState) {
-  inventory.deserialize(savedState.inventory);
-  player.deserialize(savedState.player);
-  quests.deserialize(savedState.quests);
-  if (Array.isArray(savedState.quickBarOrder) && savedState.quickBarOrder.length === DEFAULT_QUICKBAR_ORDER.length) {
-    quickBarOrder = savedState.quickBarOrder;
-  }
-  if (savedState.autoLootEnabled) {
-    lootSystem.setAutoLoot(true);
-    slotAutoLoot.classList.add('active-buff');
-  }
-  showToast(`Kaldığın yerden devam ediliyor! (Lv.${player.level})`);
-}
+// Account & Character Session State
+let activeAccount = null;
+let activeCharacter = null;
 
-function saveGameNow() {
-  SaveSystem.save({
+function buildSavePayload() {
+  return {
     player: player.serialize(),
     inventory: inventory.serialize(),
     quests: quests.serialize(),
     quickBarOrder,
     autoLootEnabled: lootSystem.autoLootEnabled,
-  });
+    clanName: networkSync.clan?.name || activeCharacter?.clanName || null,
+  };
+}
+
+function saveGameNow() {
+  const payload = buildSavePayload();
+  if (activeAccount && activeCharacter) {
+    AccountService.saveCharacterProgress(activeAccount.username, activeCharacter.charId, payload);
+  } else {
+    SaveSystem.save(payload);
+  }
 }
 
 setInterval(saveGameNow, 3000);
 window.addEventListener('beforeunload', saveGameNow);
+
+// --- Account & Character Selection / Creation UI ---
+const authScreen = document.getElementById('auth-screen');
+const authStepLogin = document.getElementById('auth-step-login');
+const authStepChars = document.getElementById('auth-step-chars');
+const authUsernameEl = document.getElementById('auth-username');
+const authPasswordEl = document.getElementById('auth-password');
+const authErrorEl = document.getElementById('auth-error');
+const savedAccountsList = document.getElementById('saved-accounts-list');
+const activeAccountNameEl = document.getElementById('active-account-name');
+const charListEl = document.getElementById('char-list');
+const newCharNameEl = document.getElementById('new-char-name');
+const charErrorEl = document.getElementById('char-error');
+let selectedNewClass = 'warrior';
+
+document.querySelectorAll('#class-picker .class-option').forEach((card) => {
+  card.addEventListener('click', () => {
+    document.querySelectorAll('#class-picker .class-option').forEach((c) => c.classList.remove('selected'));
+    card.classList.add('selected');
+    selectedNewClass = card.dataset.class || 'warrior';
+  });
+});
+
+async function refreshAccountsList() {
+  const list = await AccountService.listAccounts();
+  savedAccountsList.innerHTML = '';
+  if (list.length === 0) {
+    savedAccountsList.innerHTML = `<div class="modal-sub" style="text-align:left;">Henüz hesap yok. Soldan yeni hesap oluşturabilirsin.</div>`;
+    return;
+  }
+  for (const acc of list) {
+    const row = document.createElement('div');
+    row.className = 'saved-acc-row';
+    const charCount = acc.characters?.length || 0;
+    row.innerHTML = `
+      <div><strong>${acc.username}</strong> <span style="color:var(--text-muted);font-size:11px;">(${charCount} Karakter)</span></div>
+      <button class="shop-buy-btn" type="button" style="margin:0;">Hesaba Gir</button>
+    `;
+    row.querySelector('button').addEventListener('click', async () => {
+      const res = await AccountService.quickEnterAccount(acc.username);
+      if (res.ok) showCharacterStep(res.account);
+    });
+    savedAccountsList.appendChild(row);
+  }
+}
+
+function enterGameWithCharacter(account, character) {
+  activeAccount = account;
+  activeCharacter = character;
+  AccountService.setSession(account.username, character.charId);
+
+  const sd = character.saveData || {};
+  inventory.resetToStarter();
+  quests.reset();
+  if (sd.inventory) inventory.deserialize(sd.inventory);
+  if (sd.quests) quests.deserialize(sd.quests);
+
+  player.setClass(character.classId);
+  rebuildPreviewRig(character.classId);
+  if (sd.player) {
+    player.deserialize({ ...sd.player, classId: character.classId });
+  } else {
+    player.deserialize({ classId: character.classId, level: 1, xp: 0 });
+  }
+  player.clanName = sd.clanName || character.clanName || null;
+
+  const classDefaults = CLASS_QUICKBARS[character.classId] || DEFAULT_QUICKBAR_ORDER;
+  if (Array.isArray(sd.quickBarOrder) && sd.quickBarOrder.length === classDefaults.length) {
+    quickBarOrder = sd.quickBarOrder;
+  } else {
+    quickBarOrder = [...classDefaults];
+  }
+
+  lootSystem.setAutoLoot(Boolean(sd.autoLootEnabled));
+  slotAutoLoot.classList.toggle('active-buff', Boolean(sd.autoLootEnabled));
+
+  // Update class badge cleanly while keeping #player-level-badge intact
+  const clsSpec = CLASSES[character.classId] || CLASSES.warrior;
+  classBadgeEl.innerHTML = `${clsSpec.icon} ${character.name} (${clsSpec.name}) · <strong id="player-level-badge">Lv.${player.level}</strong>`;
+
+  authScreen.classList.add('hidden');
+  renderQuickBar();
+  renderInventoryUI();
+  renderQuestUI();
+
+  networkSync.setActiveCharacter({
+    charId: character.charId,
+    name: character.name,
+    clanName: player.clanName,
+    dungeonId: player.currentDungeonId,
+  });
+  showToast(`Hoş geldin ${character.name} (${clsSpec.name} · Lv.${player.level})!`);
+  saveGameNow();
+}
+
+function showCharacterStep(account) {
+  activeAccount = account;
+  authStepLogin.classList.add('hidden');
+  authStepChars.classList.remove('hidden');
+  activeAccountNameEl.textContent = account.username;
+  charErrorEl.classList.add('hidden');
+  charListEl.innerHTML = '';
+
+  const chars = account.characters || [];
+  if (chars.length === 0) {
+    charListEl.innerHTML = `<div class="modal-sub" style="text-align:left;grid-column:1/-1;">Bu hesapta karakter yok. Aşağıdan Savaşçı, Ninja veya Mage oluşturabilirsin!</div>`;
+    return;
+  }
+
+  for (const chr of chars) {
+    const cls = CLASSES[chr.classId] || CLASSES.warrior;
+    const card = document.createElement('div');
+    card.className = 'char-card';
+    card.innerHTML = `
+      <div class="char-card-head"><span>${cls.icon} ${chr.name}</span><span>Lv.${chr.level || 1}</span></div>
+      <div style="font-size:11.5px;color:#74c0fc;font-weight:700;">${cls.name} · ${cls.title}</div>
+      <div style="font-size:11px;color:var(--text-muted);">${chr.clanName ? `Klan: [${chr.clanName}]` : 'Klansız'}</div>
+      <button class="upgrade-btn" type="button" style="margin-top:4px;padding:6px 10px;font-size:12px;">Oyuna Gir</button>
+    `;
+    card.querySelector('button').addEventListener('click', () => enterGameWithCharacter(account, chr));
+    charListEl.appendChild(card);
+  }
+}
+
+document.getElementById('btn-login').addEventListener('click', async () => {
+  authErrorEl.classList.add('hidden');
+  const res = await AccountService.login(authUsernameEl.value, authPasswordEl.value);
+  if (!res.ok) {
+    authErrorEl.textContent = res.reason;
+    authErrorEl.classList.remove('hidden');
+    return;
+  }
+  showCharacterStep(res.account);
+});
+
+document.getElementById('btn-register').addEventListener('click', async () => {
+  authErrorEl.classList.add('hidden');
+  const res = await AccountService.register(authUsernameEl.value, authPasswordEl.value);
+  if (!res.ok) {
+    authErrorEl.textContent = res.reason;
+    authErrorEl.classList.remove('hidden');
+    return;
+  }
+  await refreshAccountsList();
+  showCharacterStep(res.account);
+});
+
+document.getElementById('btn-logout').addEventListener('click', async () => {
+  activeAccount = null;
+  AccountService.setSession(null, null);
+  authStepChars.classList.add('hidden');
+  authStepLogin.classList.remove('hidden');
+  await refreshAccountsList();
+});
+
+document.getElementById('btn-create-char').addEventListener('click', async () => {
+  charErrorEl.classList.add('hidden');
+  if (!activeAccount) return;
+  const res = await AccountService.createCharacter(activeAccount.username, newCharNameEl.value, selectedNewClass);
+  if (!res.ok) {
+    charErrorEl.textContent = res.reason;
+    charErrorEl.classList.remove('hidden');
+    return;
+  }
+  newCharNameEl.value = '';
+  enterGameWithCharacter(res.account, res.character);
+});
+
+document.getElementById('btn-switch-char').addEventListener('click', async () => {
+  saveGameNow();
+  authScreen.classList.remove('hidden');
+  if (activeAccount) {
+    const accounts = await AccountService.listAccounts();
+    const fresh = accounts.find((a) => a.username.toLowerCase() === activeAccount.username.toLowerCase()) || activeAccount;
+    showCharacterStep(fresh);
+  } else {
+    await refreshAccountsList();
+  }
+});
+
+// Initialize legacy save migration & auto-restore tab session if present
+await AccountService.importLegacySaveIfNeeded();
+await refreshAccountsList();
+const prevSession = AccountService.getSession();
+if (prevSession && prevSession.username) {
+  const res = await AccountService.quickEnterAccount(prevSession.username);
+  if (res.ok) {
+    const matchedChar = (res.account.characters || []).find((c) => c.charId === prevSession.charId);
+    if (matchedChar) {
+      enterGameWithCharacter(res.account, matchedChar);
+    } else {
+      showCharacterStep(res.account);
+    }
+  }
+}
+
+// --- Social UI: Online Players, Party, Clan & Chat ---
+const socialPanel = document.getElementById('social-panel');
+const onlinePlayersList = document.getElementById('online-players-list');
+const partyDetailBox = document.getElementById('party-detail-box');
+const btnPartyLeave = document.getElementById('btn-party-leave');
+const clanDetailBox = document.getElementById('clan-detail-box');
+const clanCreateRow = document.getElementById('clan-create-row');
+const clanNameInput = document.getElementById('clan-name-input');
+const btnClanLeave = document.getElementById('btn-clan-leave');
+const partyHudEl = document.getElementById('party-hud');
+const partyHudListEl = document.getElementById('party-hud-list');
+
+const inviteModal = document.getElementById('invite-modal');
+const inviteTextEl = document.getElementById('invite-text');
+let pendingInvite = null;
+
+function renderSocialUI() {
+  // Online players
+  onlinePlayersList.innerHTML = '';
+  const others = (networkSync.roster || []).filter((p) => p.clientId !== networkSync.clientId);
+  if (others.length === 0) {
+    onlinePlayersList.innerHTML = `<div class="modal-sub" style="text-align:left;">Şu an başka tarayıcıda aktif oyuncu yok. İkinci tarayıcıdan bir hesapla oyuna gir!</div>`;
+  } else {
+    for (const p of others) {
+      const cls = CLASSES[p.classId] || CLASSES.warrior;
+      const row = document.createElement('div');
+      row.className = 'social-row';
+      const clanStr = p.clanName ? ` <span style="color:#fcd34d;">[${p.clanName}]</span>` : '';
+      const zoneStr = p.dungeonId && DUNGEONS[p.dungeonId] ? DUNGEONS[p.dungeonId].name : 'Açık Dünya';
+      row.innerHTML = `
+        <div>
+          <strong>${cls.icon} ${p.name}</strong>${clanStr}
+          <div style="font-size:10.5px;color:var(--text-muted);">Lv.${p.level} ${cls.name} · ${zoneStr}</div>
+        </div>
+        <div class="social-row-actions">
+          <button class="shop-buy-btn btn-p-inv" type="button" style="margin:0;">Parti Davet</button>
+          ${networkSync.clan ? `<button class="shop-buy-btn btn-c-inv" type="button" style="margin:0;">Klan Davet</button>` : ''}
+          <button class="shop-buy-btn btn-tp-peer" type="button" style="margin:0;">Yanına Git</button>
+        </div>
+      `;
+      row.querySelector('.btn-p-inv').addEventListener('click', () => {
+        networkSync.inviteToParty(p.clientId);
+        showToast(`${p.name} oyuncusuna parti daveti gönderildi!`);
+      });
+      const cBtn = row.querySelector('.btn-c-inv');
+      if (cBtn) {
+        cBtn.addEventListener('click', () => {
+          networkSync.inviteToClan(p.clientId);
+          showToast(`${p.name} oyuncusuna klan daveti gönderildi!`);
+        });
+      }
+      row.querySelector('.btn-tp-peer').addEventListener('click', () => {
+        if (p.dungeonId && player.currentDungeonId !== p.dungeonId) {
+          const ok = player.enterDungeon(p.dungeonId);
+          if (!ok) return;
+        } else if (!p.dungeonId && player.inDungeon) {
+          player.exitDungeon();
+        }
+        player.x = (p.x || 0) + 1.5;
+        player.z = (p.z || 0) + 1.5;
+        player.moveDest = null;
+        showToast(`${p.name} yanına ışınlandın!`);
+      });
+      onlinePlayersList.appendChild(row);
+    }
+  }
+
+  // Party panel & HUD
+  const party = networkSync.party;
+  if (!party || !party.members || party.members.length === 0) {
+    partyDetailBox.innerHTML = `<div class="modal-sub" style="text-align:left;">Partide değilsin.</div>`;
+    btnPartyLeave.classList.add('hidden');
+    partyHudEl.classList.add('hidden');
+  } else {
+    btnPartyLeave.classList.remove('hidden');
+    partyHudEl.classList.remove('hidden');
+    partyDetailBox.innerHTML = '';
+    partyHudListEl.innerHTML = '';
+    for (const m of party.members) {
+      const cls = CLASSES[m.classId] || CLASSES.warrior;
+      const d = document.createElement('div');
+      d.className = 'social-row';
+      d.innerHTML = `<span>${cls.icon} ${m.name} (Lv.${m.level})</span><span style="color:#69db7c;">${m.hp}/${m.maxHp}</span>`;
+      partyDetailBox.appendChild(d);
+
+      const hRow = document.createElement('div');
+      hRow.className = 'party-hud-row';
+      const pct = m.maxHp > 0 ? Math.max(0, Math.min(100, (m.hp / m.maxHp) * 100)) : 100;
+      hRow.innerHTML = `
+        <div class="party-hud-top"><span>${cls.icon} ${m.name}</span><span>Lv.${m.level}</span></div>
+        <div class="bar-track hp-track" style="height:6px;"><div class="bar-fill hp-fill" style="width:${pct}%"></div></div>
+      `;
+      partyHudListEl.appendChild(hRow);
+    }
+  }
+
+  // Clan panel
+  const clan = networkSync.clan;
+  if (!clan) {
+    clanDetailBox.innerHTML = `<div class="modal-sub" style="text-align:left;">Henüz bir klanın yok.</div>`;
+    clanCreateRow.classList.remove('hidden');
+    btnClanLeave.classList.add('hidden');
+  } else {
+    clanCreateRow.classList.add('hidden');
+    btnClanLeave.classList.remove('hidden');
+    clanDetailBox.innerHTML = `<div style="font-weight:800;color:#fcd34d;margin-bottom:4px;">🏰 [${clan.name}]</div>`;
+    for (const m of clan.members || []) {
+      const cls = CLASSES[m.classId] || CLASSES.warrior;
+      const row = document.createElement('div');
+      row.className = 'social-row';
+      row.innerHTML = `<span>${cls.icon} ${m.name}</span><span>Lv.${m.level}</span>`;
+      clanDetailBox.appendChild(row);
+    }
+  }
+}
+
+networkSync.onRosterChange = renderSocialUI;
+networkSync.onPartyChange = renderSocialUI;
+networkSync.onClanChange = () => {
+  renderSocialUI();
+  saveGameNow();
+};
+networkSync.onPartyInviteReceived = (inv) => {
+  pendingInvite = { kind: 'party', ...inv };
+  inviteTextEl.textContent = `🛡️ ${inv.fromName} (Lv.${inv.fromLevel}) seni PARTİ'ye davet ediyor!`;
+  inviteModal.classList.remove('hidden');
+};
+networkSync.onClanInviteReceived = (inv) => {
+  pendingInvite = { kind: 'clan', ...inv };
+  inviteTextEl.textContent = `🏰 ${inv.fromName} seni [${inv.clanName}] KLANI'na davet ediyor!`;
+  inviteModal.classList.remove('hidden');
+};
+
+document.getElementById('btn-invite-accept').addEventListener('click', () => {
+  if (!pendingInvite) return;
+  if (pendingInvite.kind === 'party') {
+    networkSync.acceptPartyInvite(pendingInvite.fromClientId);
+  } else if (pendingInvite.kind === 'clan') {
+    networkSync.acceptClanInvite(pendingInvite.clanName);
+  }
+  pendingInvite = null;
+  inviteModal.classList.add('hidden');
+});
+document.getElementById('btn-invite-decline').addEventListener('click', () => {
+  pendingInvite = null;
+  inviteModal.classList.add('hidden');
+});
+
+btnPartyLeave.addEventListener('click', () => networkSync.leaveParty());
+btnClanLeave.addEventListener('click', () => networkSync.leaveClan());
+document.getElementById('btn-clan-create').addEventListener('click', () => {
+  const name = clanNameInput.value.trim();
+  if (name.length < 2) {
+    showToast('Klan adı en az 2 karakter olmalı.');
+    return;
+  }
+  networkSync.createClan(name);
+  clanNameInput.value = '';
+});
+
+// Chat UI
+const chatLogEl = document.getElementById('chat-log');
+const chatInputEl = document.getElementById('chat-input');
+const chatChannelEl = document.getElementById('chat-channel');
+
+networkSync.onChatMessage = (msg) => {
+  const row = document.createElement('div');
+  row.className = `chat-msg ${msg.channel}`;
+  const prefix = msg.channel === 'party' ? '[Parti]' : msg.channel === 'clan' ? '[Klan]' : '[Genel]';
+  const clanTag = msg.clanName ? `[${msg.clanName}] ` : '';
+  row.textContent = `${prefix} ${clanTag}${msg.senderName}: ${msg.text}`;
+  chatLogEl.appendChild(row);
+  chatLogEl.scrollTop = chatLogEl.scrollHeight;
+};
+
+chatInputEl.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    networkSync.sendChat(chatChannelEl.value, chatInputEl.value);
+    chatInputEl.value = '';
+    chatInputEl.blur();
+  }
+});
+
+document.getElementById('btn-social').addEventListener('click', () => {
+  socialPanel.classList.toggle('hidden');
+  renderSocialUI();
+});
 
 // Make floating windows draggable
 function makeDraggable(panelEl) {
@@ -261,6 +675,7 @@ makeDraggable(invPanel);
 makeDraggable(bsPanel);
 makeDraggable(shopPanel);
 makeDraggable(dungeonModal);
+makeDraggable(socialPanel);
 
 // NPC & Portal floating labels
 function createNpcLabel(text, extraClass = '') {
@@ -571,6 +986,10 @@ function toggleAutoLoot() {
 
 // Keyboard Input
 window.addEventListener('keydown', (e) => {
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (!authScreen.classList.contains('hidden')) return;
+
   if (e.code === 'Space') {
     e.preventDefault();
     soundFX.ensureCtx();
@@ -584,12 +1003,18 @@ window.addEventListener('keydown', (e) => {
     bsPanel.classList.add('hidden');
     shopPanel.classList.add('hidden');
     dungeonModal.classList.add('hidden');
+    socialPanel.classList.add('hidden');
     hideItemTooltip();
     return;
   }
 
   if (e.code === 'KeyI') {
     toggleInventoryPanel();
+    return;
+  }
+  if (e.code === 'KeyP') {
+    socialPanel.classList.toggle('hidden');
+    renderSocialUI();
     return;
   }
   if (e.code === 'KeyH') {
@@ -676,9 +1101,17 @@ document.getElementById('slot-mount').addEventListener('click', () => player.tog
 slotAutoLoot.addEventListener('click', toggleAutoLoot);
 document.getElementById('btn-inventory').addEventListener('click', toggleInventoryPanel);
 
-document.getElementById('btn-reset-save').addEventListener('click', () => {
+document.getElementById('btn-reset-save').addEventListener('click', async () => {
   SaveSystem.clear();
-  window.location.reload();
+  if (activeAccount && activeCharacter) {
+    player.deserialize({ classId: player.classId, level: 1, xp: 0 });
+    inventory.resetToStarter();
+    quests.reset();
+    await AccountService.saveCharacterProgress(activeAccount.username, activeCharacter.charId, buildSavePayload());
+    showToast('Karakter Lv.1 olarak sıfırlandı!');
+  } else {
+    window.location.reload();
+  }
 });
 
 const btnSound = document.getElementById('btn-sound');
@@ -1254,11 +1687,27 @@ function syncCharacterPreview(time, dt = 0.016) {
   if (previewWarrior.gltfInst) previewWarrior.gltfInst.mixer.update(dt);
   previewWarrior.armorMat.copy(player.armorMat);
   if (previewWarrior.gltfParts && player.gltfParts) {
-    for (const key of ['sword1H', 'sword2H', 'shieldRect', 'shieldSpike', 'helmet', 'cape']) {
+    const syncKeys = [
+      'sword1H',
+      'sword2H',
+      'shieldRect',
+      'shieldSpike',
+      'helmet',
+      'cape',
+      'mainWeapon',
+      'offWeapon',
+      'staff2H',
+      'wand1H',
+      'spellbookOpen',
+    ];
+    for (const key of syncKeys) {
       if (previewWarrior.gltfParts[key] && player.gltfParts[key]) {
         previewWarrior.gltfParts[key].visible = player.gltfParts[key].visible;
       }
     }
+  }
+  if (previewWarrior.arcaneShieldMesh && player.arcaneShieldMesh) {
+    previewWarrior.arcaneShieldMesh.visible = player.arcaneShieldMesh.visible;
   }
   if (previewWarrior.gltfInst && player.gltfInst) {
     for (let i = 0; i < previewWarrior.gltfInst.materials.length; i++) {
@@ -1328,7 +1777,8 @@ function updateHUD(dt) {
     }
   }
 
-  levelBadge.textContent = `Lv.${player.level}`;
+  const dynLevelEl = document.getElementById('player-level-badge');
+  if (dynLevelEl) dynLevelEl.textContent = `Lv.${player.level}`;
   const eq = inventory.getEquippedWeapon();
   weaponLabel.textContent = eq ? getItemDisplayName(eq) : 'Silahsız';
 
@@ -1380,6 +1830,8 @@ function updateHUD(dt) {
     const id = slot.dataset.skill;
     const cdEl = slot.querySelector('.skill-cd');
     if (id === 'aura') slot.classList.toggle('active-buff', player.auraTimer > 0);
+    if (id === 'stealth') slot.classList.toggle('active-buff', player.stealthTimer > 0);
+    if (id === 'arcane_shield') slot.classList.toggle('active-buff', player.arcaneShieldTimer > 0);
     const cd = player.cooldowns[id] || 0;
     if (cd > 0) {
       cdEl.classList.remove('hidden');
@@ -1392,6 +1844,15 @@ function updateHUD(dt) {
   const buffs = [];
   if (player.auraTimer > 0) {
     buffs.push(`<div class="buff-pill">💠 Hava Kılıcı (+%40 ATK): ${player.auraTimer.toFixed(1)}s</div>`);
+  }
+  if (player.stealthTimer > 0) {
+    buffs.push(`<div class="buff-pill">🥷 Kamuflaj (Görünmez): ${player.stealthTimer.toFixed(1)}s</div>`);
+  }
+  if (player.arcaneShieldTimer > 0) {
+    buffs.push(`<div class="buff-pill">🛡️ Büyü Kalkanı (-%35 Hasar): ${player.arcaneShieldTimer.toFixed(1)}s</div>`);
+  }
+  if (networkSync.clan?.name) {
+    buffs.push(`<div class="buff-pill">🏰 [${networkSync.clan.name}]</div>`);
   }
   if (player.mounted) {
     buffs.push(`<div class="buff-pill">🐎 At Üstünde (+%48 Hız, +%12 ATK)</div>`);
@@ -1462,6 +1923,7 @@ function animate(now) {
   });
   enemies.update(dt, time, player);
   lootSystem.update(dt, time, player);
+  networkSync.update(dt, time, player, inventory);
   vfx.update(dt);
 
   currentZoom = THREE.MathUtils.lerp(currentZoom, cameraZoom, 0.14);
