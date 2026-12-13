@@ -265,9 +265,15 @@ const authErrorEl = document.getElementById('auth-error');
 const savedAccountsList = document.getElementById('saved-accounts-list');
 const activeAccountNameEl = document.getElementById('active-account-name');
 const charListEl = document.getElementById('char-list');
+const charCreateBox = document.getElementById('char-create-box');
+const btnToggleCharCreate = document.getElementById('btn-toggle-char-create');
 const newCharNameEl = document.getElementById('new-char-name');
 const charErrorEl = document.getElementById('char-error');
 let selectedNewClass = 'warrior';
+
+btnToggleCharCreate.addEventListener('click', () => {
+  charCreateBox.classList.toggle('hidden');
+});
 
 document.querySelectorAll('#class-picker .class-option').forEach((card) => {
   card.addEventListener('click', () => {
@@ -359,9 +365,11 @@ function showCharacterStep(account) {
 
   const chars = account.characters || [];
   if (chars.length === 0) {
-    charListEl.innerHTML = `<div class="modal-sub" style="text-align:left;grid-column:1/-1;">Bu hesapta karakter yok. Aşağıdan Savaşçı, Ninja veya Mage oluşturabilirsin!</div>`;
+    charListEl.innerHTML = `<div class="modal-sub" style="text-align:left;grid-column:1/-1;">Bu hesapta karakter yok. Aşağıdan ilk karakterini oluşturabilirsin!</div>`;
+    charCreateBox.classList.remove('hidden');
     return;
   }
+  charCreateBox.classList.add('hidden');
 
   for (const chr of chars) {
     const cls = CLASSES[chr.classId] || CLASSES.warrior;

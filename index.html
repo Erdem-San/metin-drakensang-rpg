@@ -347,10 +347,13 @@
             <button id="btn-logout" class="hud-btn danger-btn" type="button">Hesap Değiştir / Çıkış</button>
           </div>
 
-          <h3 style="margin:6px 0;">🧙 Mevcut Karakterlerin</h3>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0;">
+            <h3 style="margin:0;">🧙 Karakter Seçimi</h3>
+            <button id="btn-toggle-char-create" class="evolve-btn" type="button" style="padding:6px 12px;font-size:12px;">➕ Yeni Karakter Oluştur</button>
+          </div>
           <div id="char-list" class="char-grid"></div>
 
-          <div class="char-create-box">
+          <div id="char-create-box" class="char-create-box hidden">
             <h3 style="margin:0 0 8px;">✨ Yeni Karakter Oluştur</h3>
             <div class="char-name-row">
               <input id="new-char-name" class="auth-input" type="text" placeholder="Karakter adı yaz..." maxlength="18" />

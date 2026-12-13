@@ -4,17 +4,17 @@ export class QuestSystem {
   constructor(onChange, onToast) {
     this.onChange = onChange;
     this.onToast = onToast;
-    this.reset();
+    this.reset(true);
   }
 
-  reset() {
+  reset(silent = false) {
     this.states = QUEST_DEFINITIONS.map((q) => ({
       ...q,
       progress: 0,
       completed: false,
       claimed: false,
     }));
-    if (this.onChange) this.onChange();
+    if (!silent && this.onChange) this.onChange();
   }
 
   serialize() {
