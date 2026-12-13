@@ -65,10 +65,29 @@ export const MeshFactory = {
         shieldRound: getNode('Round_Shield'),
         shieldBadge: getNode('Badge_Shield'),
         helmet: getNode('Knight_Helmet'),
+        cape: getNode('Knight_Cape'),
+        body: getNode('Knight_Body'),
+        armL: getNode('Knight_ArmLeft'),
+        armR: getNode('Knight_ArmRight'),
+        legL: getNode('Knight_LegLeft'),
+        legR: getNode('Knight_LegRight'),
         handR: getNode('handslot.r'),
         upperLegL: getNode('upperleg.l'),
         upperLegR: getNode('upperleg.r'),
       };
+      // Save original material values so unarmored tunic vs armored knight can toggle cleanly
+      for (const k of ['body', 'armL', 'armR', 'legL', 'legR', 'cape']) {
+        if (gltfParts[k]) {
+          gltfParts[k].traverse((o) => {
+            if (o.isMesh && o.material && !o.material.userData.origSaved) {
+              o.material.userData.origSaved = true;
+              o.material.userData.origColor = o.material.color.getHex();
+              o.material.userData.origMetalness = o.material.metalness ?? 0.5;
+              o.material.userData.origRoughness = o.material.roughness ?? 0.5;
+            }
+          });
+        }
+      }
       // Hide extra offhand/duplicate shields & 2H sword by default; keep Knight.glb's own 1H_Sword!
       for (const k of ['sword2H', 'swordOffhand', 'shieldRect', 'shieldSpike', 'shieldRound', 'shieldBadge']) {
         if (gltfParts[k]) gltfParts[k].visible = false;

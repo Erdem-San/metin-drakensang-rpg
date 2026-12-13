@@ -1254,7 +1254,7 @@ function syncCharacterPreview(time, dt = 0.016) {
   if (previewWarrior.gltfInst) previewWarrior.gltfInst.mixer.update(dt);
   previewWarrior.armorMat.copy(player.armorMat);
   if (previewWarrior.gltfParts && player.gltfParts) {
-    for (const key of ['sword1H', 'sword2H', 'shieldRect', 'shieldSpike', 'helmet']) {
+    for (const key of ['sword1H', 'sword2H', 'shieldRect', 'shieldSpike', 'helmet', 'cape']) {
       if (previewWarrior.gltfParts[key] && player.gltfParts[key]) {
         previewWarrior.gltfParts[key].visible = player.gltfParts[key].visible;
       }
@@ -1264,9 +1264,14 @@ function syncCharacterPreview(time, dt = 0.016) {
     for (let i = 0; i < previewWarrior.gltfInst.materials.length; i++) {
       const pm = previewWarrior.gltfInst.materials[i];
       const sm = player.gltfInst.materials[i];
-      if (pm && sm && pm.emissive && sm.emissive) {
-        pm.emissive.copy(sm.emissive);
-        pm.emissiveIntensity = sm.emissiveIntensity;
+      if (pm && sm) {
+        if (pm.color && sm.color) pm.color.copy(sm.color);
+        if (sm.metalness !== undefined) pm.metalness = sm.metalness;
+        if (sm.roughness !== undefined) pm.roughness = sm.roughness;
+        if (pm.emissive && sm.emissive) {
+          pm.emissive.copy(sm.emissive);
+          pm.emissiveIntensity = sm.emissiveIntensity;
+        }
       }
     }
   }

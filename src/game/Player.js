@@ -632,32 +632,75 @@ export class Player {
       this.lightningGroup.scale.y = 0.8 + Math.random() * 0.45;
     }
 
-    // Subtle static tint by +7/+8/+9 level (no flashing/neon! +7 Green, +8 Purple, +9 Blue)
-    if (this.gltfInst && this.gltfInst.materials) {
-      const armorLvl = Math.max(armor ? armor.level : 0, helmet ? helmet.level : 0, shield ? shield.level : 0);
-      for (const m of this.gltfInst.materials) {
-        if (!m.emissive) continue;
-        if (armorLvl >= 9) {
-          m.emissive.setHex(0x2563eb);
-          m.emissiveIntensity = 0.2;
-        } else if (armorLvl === 8) {
-          m.emissive.setHex(0x7c3aed);
-          m.emissiveIntensity = 0.17;
-        } else if (armorLvl === 7) {
-          m.emissive.setHex(0x16a34a);
-          m.emissiveIntensity = 0.14;
-        } else {
-          m.emissive.setHex(0x000000);
-          m.emissiveIntensity = 0;
+    // Unarmored modest cloth tunic vs Equipped Knight Armor (+7 Blue, +8 Purple, +9 Red-Orange)
+    const armorLvl = armor ? armor.level || 0 : 0;
+    const applyNodeTierGlow = (node, lvl, fullGlow = false, forceBlueAura = false) => {
+      if (!node) return;
+      node.traverse((o) => {
+        if (o.isMesh && o.material && o.material.emissive) {
+          if (forceBlueAura) {
+            o.material.emissive.setHex(0x00a8ff);
+            o.material.emissiveIntensity = 1.0;
+          } else if (lvl >= 9) {
+            o.material.emissive.setHex(0xff4500);
+            o.material.emissiveIntensity = fullGlow ? 1.0 : 0.22;
+          } else if (lvl === 8) {
+            o.material.emissive.setHex(0x9333ea);
+            o.material.emissiveIntensity = fullGlow ? 0.95 : 0.18;
+          } else if (lvl === 7) {
+            o.material.emissive.setHex(0x2563eb);
+            o.material.emissiveIntensity = fullGlow ? 0.9 : 0.14;
+          } else {
+            o.material.emissive.setHex(0x000000);
+            o.material.emissiveIntensity = 0;
+          }
+        }
+      });
+    };
+
+    if (this.gltfParts) {
+      if (this.gltfParts.cape) this.gltfParts.cape.visible = Boolean(armor);
+      const armorNodes = [
+        this.gltfParts.body,
+        this.gltfParts.armL,
+        this.gltfParts.armR,
+        this.gltfParts.legL,
+        this.gltfParts.legR,
+        this.gltfParts.cape,
+      ];
+      for (const node of armorNodes) {
+        if (!node) continue;
+        node.traverse((o) => {
+          if (o.isMesh && o.material) {
+            if (!armor) {
+              // Plain modest cloth tunic when no armor is equipped
+              o.material.color.setHex(0x8d6e53);
+              o.material.metalness = 0.05;
+              o.material.roughness = 0.88;
+              if (o.material.emissive) {
+                o.material.emissive.setHex(0x000000);
+                o.material.emissiveIntensity = 0;
+              }
+            } else {
+              if (o.material.userData.origSaved) {
+                o.material.color.setHex(o.material.userData.origColor);
+                o.material.metalness = o.material.userData.origMetalness;
+                o.material.roughness = o.material.userData.origRoughness;
+              }
+            }
+          }
+        });
+        if (armor) {
+          applyNodeTierGlow(node, armorLvl, false);
         }
       }
     }
 
-    // Orbiting Sparkle Dots color (+7 Green, +8 Purple, +9 Blue)
+    // Orbiting Sparkle Dots color (+7 Blue, +8 Purple, +9 Red-Orange)
     this.lightBeams.visible = maxGearLevel >= 7;
     if (this.lightBeams.visible) {
       this.lightBeams.rotation.y = time * 1.6;
-      this.beamMat.color.setHex(maxGearLevel >= 9 ? 0x3b82f6 : maxGearLevel === 8 ? 0xa855f7 : 0x22c55e);
+      this.beamMat.color.setHex(maxGearLevel >= 9 ? 0xff4500 : maxGearLevel === 8 ? 0xa855f7 : 0x3b82f6);
       this.beamMat.opacity = 0.85;
     }
 
@@ -694,34 +737,11 @@ export class Player {
       if (this.gltfParts.sword2H) this.gltfParts.sword2H.visible = Boolean(weapon && is2H);
       if (this.gltfParts.swordOffhand) this.gltfParts.swordOffhand.visible = false;
 
-      const applyStaticNodeTint = (node, lvl, forceBlueAura = false) => {
-        if (!node) return;
-        node.traverse((o) => {
-          if (o.isMesh && o.material && o.material.emissive) {
-            if (forceBlueAura) {
-              o.material.emissive.setHex(0x00a8ff);
-              o.material.emissiveIntensity = 0.95;
-            } else if (lvl >= 9) {
-              o.material.emissive.setHex(0x2563eb);
-              o.material.emissiveIntensity = 0.22;
-            } else if (lvl === 8) {
-              o.material.emissive.setHex(0x7c3aed);
-              o.material.emissiveIntensity = 0.18;
-            } else if (lvl === 7) {
-              o.material.emissive.setHex(0x16a34a);
-              o.material.emissiveIntensity = 0.14;
-            } else {
-              o.material.emissive.setHex(0x000000);
-              o.material.emissiveIntensity = 0;
-            }
-          }
-        });
-      };
-
-      applyStaticNodeTint(isHighShield ? this.gltfParts.shieldSpike : this.gltfParts.shieldRect, shield ? shield.level : 0);
-      applyStaticNodeTint(this.gltfParts.helmet, helmet ? helmet.level : 0);
+      // Shield & Sword get FULL glow opacity; Helmet & Armor keep subtle glow so character stays visible
+      applyNodeTierGlow(isHighShield ? this.gltfParts.shieldSpike : this.gltfParts.shieldRect, shield ? shield.level : 0, true);
+      applyNodeTierGlow(this.gltfParts.helmet, helmet ? helmet.level : 0, false);
       const activeGltfSword = is2H ? this.gltfParts.sword2H : this.gltfParts.sword1H;
-      applyStaticNodeTint(activeGltfSword, wLvl, this.auraTimer > 0);
+      applyNodeTierGlow(activeGltfSword, wLvl, true, this.auraTimer > 0);
     }
 
     this.shieldGroup.visible = Boolean(shield && !this.gltfParts);
@@ -784,7 +804,7 @@ export class Player {
       this.weaponAuraSparks.visible = Boolean(weapon && wLvl >= 7);
       if (this.weaponAuraSparks.visible) {
         this.weaponAuraSparks.rotation.y = -time * 4.5;
-        this.weaponAuraMat.color.setHex(wLvl >= 9 ? 0x3b82f6 : wLvl === 8 ? 0xa855f7 : 0x22c55e);
+        this.weaponAuraMat.color.setHex(wLvl >= 9 ? 0xff4500 : wLvl === 8 ? 0xa855f7 : 0x3b82f6);
       }
     }
     this.swordLight.intensity = 0;
