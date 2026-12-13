@@ -1266,6 +1266,13 @@ function syncCharacterPreview(time, dt = 0.016) {
   previewWarrior.mythicSwordDecor.visible = player.mythicSwordDecor.visible;
   previewWarrior.lightBeams.visible = player.lightBeams.visible;
   previewWarrior.beamMat.copy(player.beamMat);
+  if (previewWarrior.weaponAuraSparks && player.weaponAuraSparks) {
+    previewWarrior.weaponAuraSparks.visible = player.weaponAuraSparks.visible;
+    previewWarrior.weaponAuraMat.copy(player.weaponAuraMat);
+  }
+  if (previewWarrior.havaSparks && player.havaSparks) {
+    previewWarrior.havaSparks.visible = player.havaSparks.visible;
+  }
   previewWarrior.lightningGroup.visible = player.lightningGroup.visible;
   previewRenderer.render(previewScene, previewCam);
 }

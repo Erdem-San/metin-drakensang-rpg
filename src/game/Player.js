@@ -70,6 +70,8 @@ export class Player {
     this.mythicSwordDecor = warrior.mythicSwordDecor;
     this.swordLight = warrior.swordLight;
     this.havaSparks = warrior.havaSparks;
+    this.weaponAuraSparks = warrior.weaponAuraSparks;
+    this.weaponAuraMat = warrior.weaponAuraMat;
     this.lightBeams = warrior.lightBeams;
     this.beamMat = warrior.beamMat;
     this.lightningGroup = warrior.lightningGroup;
@@ -515,10 +517,13 @@ export class Player {
     this.vfx.spawnFloatingText(enemy.x, labelY, enemy.z, `-${finalDmg}${suffix}`, styleClass);
   }
 
-  takeDamage(amount) {
+  takeDamage(amount, attackerLevel = 1, isBoss = false) {
     if (this.dead || this.invulnTimer > 0) return;
     if (!this.inDungeon && isInsideSafeZone(this.x, this.z)) return;
-    const reduced = Math.max(1, amount - Math.floor(this.getDefense() * 0.45));
+    const def = this.getDefense();
+    const mitigation = def / (def + 115 + attackerLevel * 3);
+    const minFactor = isBoss ? 0.35 : 0.18;
+    const reduced = Math.max(2, Math.round(amount * Math.max(minFactor, 1 - mitigation)));
     this.hp = Math.max(0, this.hp - reduced);
     this.vfx.spawnFloatingText(this.x, 2.0, this.z, `-${reduced}`, 'player-hit');
 
@@ -620,24 +625,25 @@ export class Player {
       this.lightningGroup.scale.y = 0.8 + Math.random() * 0.45;
     }
 
-    // Subtle emissive rim tint on real 3D Knight GLB materials for +7/+8/+9 armor/helmet
+    // Strong Metin2 / Knight Online +7/+8/+9 Armor & Helmet Emissive Glow
     if (this.gltfInst && this.gltfInst.materials) {
-      const armorLvl = Math.max(armor ? armor.level : 0, helmet ? helmet.level : 0);
+      const armorLvl = Math.max(armor ? armor.level : 0, helmet ? helmet.level : 0, shield ? shield.level : 0);
       const isMythicArmor = Boolean(
         (armor && ITEM_TEMPLATES[armor.templateId]?.mythic) ||
-        (helmet && ITEM_TEMPLATES[helmet.templateId]?.mythic)
+        (helmet && ITEM_TEMPLATES[helmet.templateId]?.mythic) ||
+        (shield && ITEM_TEMPLATES[shield.templateId]?.mythic)
       );
       for (const m of this.gltfInst.materials) {
         if (!m.emissive) continue;
         if (armorLvl >= 9) {
-          m.emissive.setHex(isMythicArmor ? 0x0088aa : 0xaa3300);
-          m.emissiveIntensity = 0.25 + Math.sin(time * 6) * 0.08;
+          m.emissive.setHex(isMythicArmor ? 0x00d9ff : 0xff7b00);
+          m.emissiveIntensity = 0.85 + Math.sin(time * 6) * 0.25;
         } else if (armorLvl === 8) {
-          m.emissive.setHex(0x883300);
-          m.emissiveIntensity = 0.18;
+          m.emissive.setHex(0xff5500);
+          m.emissiveIntensity = 0.62;
         } else if (armorLvl === 7) {
-          m.emissive.setHex(0x2244aa);
-          m.emissiveIntensity = 0.16;
+          m.emissive.setHex(0x3b82f6);
+          m.emissiveIntensity = 0.48;
         } else {
           m.emissive.setHex(0x000000);
           m.emissiveIntensity = 0;
@@ -731,6 +737,19 @@ export class Player {
     this.swordPivot.visible = Boolean(weapon);
     this.havaSparks.visible = Boolean(weapon && this.auraTimer > 0);
     if (this.havaSparks.visible) this.havaSparks.rotation.z = time * 8;
+
+    // Weapon +7/+8/+9 Sparkle Aura (always stays visible even when Hava Kilici is active!)
+    const wLvl = weapon ? weapon.level || 0 : 0;
+    const isMythicW = Boolean(weapon && ITEM_TEMPLATES[weapon.templateId]?.mythic);
+    if (this.weaponAuraSparks && this.weaponAuraMat) {
+      this.weaponAuraSparks.visible = Boolean(weapon && wLvl >= 7);
+      if (this.weaponAuraSparks.visible) {
+        this.weaponAuraSparks.rotation.y = -time * 5;
+        this.weaponAuraMat.color.setHex(
+          wLvl >= 9 ? (isMythicW ? 0xffd43b : 0xff3b3b) : wLvl === 8 ? 0xff7b00 : 0x4dabf7
+        );
+      }
+    }
 
     if (weapon) {
       const tpl = ITEM_TEMPLATES[weapon.templateId];

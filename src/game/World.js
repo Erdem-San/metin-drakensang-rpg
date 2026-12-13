@@ -349,15 +349,20 @@ export class World {
         emissiveIntensity: 0.15,
       });
 
-      const pillarXs = [d.bounds.minX + 14, d.bounds.minX + 30, d.bounds.minX + 48];
+      const pillarXs = [
+        d.bounds.minX + Math.round(dw * 0.2),
+        d.bounds.minX + Math.round(dw * 0.4),
+        d.bounds.minX + Math.round(dw * 0.62),
+        d.bounds.minX + Math.round(dw * 0.82),
+      ];
       for (const px of pillarXs) {
-        for (const pz of [-9.5, 9.5]) {
-          const wallBlock = new THREE.Mesh(new THREE.BoxGeometry(2.6, 4.2, 8.0), wallMat);
-          wallBlock.position.set(px, 2.1, pz);
+        for (const pz of [-10.5, 10.5]) {
+          const wallBlock = new THREE.Mesh(new THREE.BoxGeometry(2.8, 4.4, 9.5), wallMat);
+          wallBlock.position.set(px, 2.2, pz);
           this.scene.add(wallBlock);
-          obsList.push({ x: px, z: pz - 2.5, radius: 1.5 });
-          obsList.push({ x: px, z: pz, radius: 1.5 });
-          obsList.push({ x: px, z: pz + 2.5, radius: 1.5 });
+          obsList.push({ x: px, z: pz - 3.0, radius: 1.6 });
+          obsList.push({ x: px, z: pz, radius: 1.6 });
+          obsList.push({ x: px, z: pz + 3.0, radius: 1.6 });
         }
       }
 

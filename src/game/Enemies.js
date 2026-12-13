@@ -282,7 +282,7 @@ class Monster {
         if (this.attackTimer <= 0) {
           this.attackTimer = this.spec.attackCooldown;
           this.swingAnim = 0.25;
-          player.takeDamage(this.spec.attack);
+          player.takeDamage(this.spec.attack, this.spec.level, Boolean(this.spec.isBoss));
         }
       } else {
         isMoving = true;

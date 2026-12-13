@@ -134,31 +134,50 @@ export const MeshFactory = {
     havaSparks.visible = false;
     swordPivot.add(havaSparks);
 
-    // +7/+8/+9 Soft Ground & Waist Aura Ring (no rigid sticks poking through character)
+    // +7/+8/+9 Soft Ground & Body Aura Ring + Orbiting Armor Sparkles
     const lightBeams = new THREE.Group();
     const beamMat = new THREE.MeshBasicMaterial({
       color: 0xffd43b,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.6,
       side: THREE.DoubleSide,
     });
-    const auraRing1 = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.86, 32), beamMat);
+    const auraRing1 = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.92, 32), beamMat);
     auraRing1.rotation.x = -Math.PI / 2;
     auraRing1.position.y = 0.06;
-    const auraRing2 = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.025, 8, 32), beamMat);
+    const auraRing2 = new THREE.Mesh(new THREE.TorusGeometry(0.65, 0.032, 8, 32), beamMat);
     auraRing2.rotation.x = Math.PI / 2;
-    auraRing2.position.y = 0.85;
-    lightBeams.add(auraRing1, auraRing2);
+    auraRing2.position.y = 0.92;
+    const armorSparkles = new THREE.Group();
+    for (let i = 0; i < 8; i++) {
+      const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.06, 0), beamMat);
+      const a = (i / 8) * Math.PI * 2;
+      sp.position.set(Math.cos(a) * 0.72, 0.4 + (i % 4) * 0.35, Math.sin(a) * 0.72);
+      armorSparkles.add(sp);
+    }
+    lightBeams.add(auraRing1, auraRing2, armorSparkles);
     lightBeams.visible = false;
     riderGroup.add(lightBeams);
 
-    // Mythic +7/+8/+9 Orbiting Electric Spark Orbs (replaces rigid straight sticks!)
+    // Weapon +7/+8/+9 Sparkle Aura (distinct from Hava Kilici cyan sparks)
+    const weaponAuraMat = new THREE.MeshBasicMaterial({ color: 0xffd43b });
+    const weaponAuraSparks = new THREE.Group();
+    for (let i = 0; i < 5; i++) {
+      const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), weaponAuraMat);
+      const a = (i / 5) * Math.PI * 2;
+      sp.position.set(Math.cos(a) * 0.14, 0.3 + i * 0.18, Math.sin(a) * 0.14);
+      weaponAuraSparks.add(sp);
+    }
+    weaponAuraSparks.visible = false;
+    swordPivot.add(weaponAuraSparks);
+
+    // Mythic +7/+8/+9 Orbiting Electric Spark Orbs
     const lightningGroup = new THREE.Group();
     const boltMat = new THREE.MeshBasicMaterial({ color: 0x66f7ff });
     for (let i = 0; i < 6; i++) {
-      const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), boltMat);
+      const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), boltMat);
       const a = (i / 6) * Math.PI * 2;
-      spark.position.set(Math.cos(a) * 0.72, 0.65 + (i % 3) * 0.35, Math.sin(a) * 0.72);
+      spark.position.set(Math.cos(a) * 0.78, 0.65 + (i % 3) * 0.35, Math.sin(a) * 0.78);
       lightningGroup.add(spark);
     }
     lightningGroup.visible = false;
@@ -199,6 +218,8 @@ export const MeshFactory = {
       mythicSwordDecor,
       swordLight,
       havaSparks,
+      weaponAuraSparks,
+      weaponAuraMat,
       lightBeams,
       beamMat,
       lightningGroup,
@@ -363,41 +384,58 @@ export const MeshFactory = {
 
     const rockMat = new THREE.MeshStandardMaterial({
       color: tierSpec.coreColor,
-      roughness: 0.55,
-      metalness: 0.3,
+      roughness: 0.45,
+      metalness: 0.4,
       emissive: tierSpec.emissiveColor,
-      emissiveIntensity: 0.72,
+      emissiveIntensity: 0.85,
     });
 
-    const core = new THREE.Mesh(new THREE.OctahedronGeometry(1.25 * scale, 0), rockMat);
-    core.scale.set(1, 1.65, 1);
-    core.position.y = 1.45 * scale;
+    // Multi-layered Jagged Obsidian Monolith + Orbiting Rune Ring
+    const basePedestal = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.15 * scale, 1.45 * scale, 0.45 * scale, 7),
+      new THREE.MeshStandardMaterial({ color: 0x1a1820, roughness: 0.85 })
+    );
+    basePedestal.position.y = 0.22 * scale;
+    basePedestal.castShadow = true;
+    root.add(basePedestal);
+
+    const core = new THREE.Mesh(new THREE.DodecahedronGeometry(1.1 * scale, 0), rockMat);
+    core.scale.set(0.95, 1.85, 0.95);
+    core.position.y = 1.65 * scale;
     core.castShadow = true;
     root.add(core);
 
-    const shardGeo = new THREE.ConeGeometry(0.42 * scale, 1.5 * scale, 5);
+    const shardGeo = new THREE.ConeGeometry(0.32 * scale, 1.45 * scale, 5);
     const shardMat = new THREE.MeshStandardMaterial({
       color: tierSpec.coreColor,
-      roughness: 0.45,
+      roughness: 0.35,
       emissive: tierSpec.emissiveColor,
-      emissiveIntensity: 0.95,
+      emissiveIntensity: 1.05,
     });
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       const shard = new THREE.Mesh(shardGeo, shardMat);
-      const angle = (i / 4) * Math.PI * 2 + 0.4;
-      shard.position.set(Math.cos(angle) * 0.82 * scale, 0.85 * scale, Math.sin(angle) * 0.82 * scale);
-      shard.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.35;
-      shard.rotation.y = angle;
+      const angle = (i / 6) * Math.PI * 2;
+      shard.position.set(Math.cos(angle) * 0.95 * scale, 0.9 * scale, Math.sin(angle) * 0.95 * scale);
+      shard.rotation.z = Math.cos(angle) * 0.4;
+      shard.rotation.x = Math.sin(angle) * 0.4;
       shard.castShadow = true;
       root.add(shard);
     }
 
-    const glowLight = new THREE.PointLight(tierSpec.emissiveColor, 2.5, 9);
-    glowLight.position.set(0, 1.8 * scale, 0);
+    const runeRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.42 * scale, 0.06 * scale, 6, 28),
+      new THREE.MeshBasicMaterial({ color: tierSpec.emissiveColor, transparent: true, opacity: 0.8 })
+    );
+    runeRing.rotation.x = Math.PI / 2.2;
+    runeRing.position.y = 1.45 * scale;
+    root.add(runeRing);
+
+    const glowLight = new THREE.PointLight(tierSpec.emissiveColor, 2.8, 10);
+    glowLight.position.set(0, 1.9 * scale, 0);
     root.add(glowLight);
 
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(1.3 * scale, 1.52 * scale, 28),
+      new THREE.RingGeometry(1.35 * scale, 1.6 * scale, 28),
       new THREE.MeshBasicMaterial({
         color: tierSpec.emissiveColor,
         side: THREE.DoubleSide,
@@ -412,7 +450,120 @@ export const MeshFactory = {
     return { root, core, rockMat, glowLight };
   },
 
+  createDragonBoss(bodyColor, accentColor, scale = 2.4) {
+    const root = new THREE.Group();
+    const dragon = new THREE.Group();
+    dragon.scale.setScalar(scale * 0.55);
+    root.add(dragon);
+
+    const scaleMat = new THREE.MeshStandardMaterial({
+      color: bodyColor,
+      roughness: 0.4,
+      metalness: 0.45,
+      emissive: accentColor,
+      emissiveIntensity: 0.28,
+    });
+    const wingMat = new THREE.MeshStandardMaterial({
+      color: accentColor,
+      roughness: 0.5,
+      emissive: accentColor,
+      emissiveIntensity: 0.45,
+      side: THREE.DoubleSide,
+    });
+
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.65, 1.35, 8, 12), scaleMat);
+    torso.rotation.x = Math.PI / 2.4;
+    torso.position.set(0, 1.45, 0);
+    torso.castShadow = true;
+    dragon.add(torso);
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 1.15, 8), scaleMat);
+    neck.position.set(0, 2.35, 0.72);
+    neck.rotation.x = 0.45;
+    dragon.add(neck);
+
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.52, 0.95), scaleMat);
+    head.position.set(0, 2.9, 1.18);
+    dragon.add(head);
+
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffe066 });
+    for (const ex of [-0.22, 0.22]) {
+      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 0.12), eyeMat);
+      eye.position.set(ex, 2.98, 1.62);
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.65, 6), wingMat);
+      horn.position.set(ex * 1.1, 3.35, 0.95);
+      horn.rotation.x = -0.5;
+      dragon.add(eye, horn);
+    }
+
+    // Spread Dragon Wings
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.ConeGeometry(1.15, 2.35, 3), wingMat);
+      wing.position.set(side * 1.45, 2.25, -0.25);
+      wing.rotation.z = side * 1.15;
+      wing.rotation.y = side * 0.25;
+      wing.scale.set(0.18, 1, 1);
+      dragon.add(wing);
+    }
+
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.8, 7), scaleMat);
+    tail.position.set(0, 0.85, -1.25);
+    tail.rotation.x = -1.15;
+    dragon.add(tail);
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(1.15, 1.4, 28),
+      new THREE.MeshBasicMaterial({ color: accentColor, side: THREE.DoubleSide, transparent: true, opacity: 0.65 })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.04;
+    root.add(ring);
+
+    return { root, gltfInst: null, stunGroup: new THREE.Group() };
+  },
+
+  createCyclopsBoss(bodyColor, scale = 2.15) {
+    const root = new THREE.Group();
+    const gltfInst = modelLoader.instantiate('barbarian', 0.95 * scale, bodyColor);
+    if (gltfInst) {
+      root.add(gltfInst.scene);
+    }
+
+    // Giant Glowing Cyclops Eye on forehead
+    const eye = new THREE.Mesh(
+      new THREE.SphereGeometry(0.18 * scale, 10, 10),
+      new THREE.MeshBasicMaterial({ color: 0xff2b4e })
+    );
+    eye.position.set(0, 1.62 * scale, 0.34 * scale);
+    root.add(eye);
+
+    const stunGroup = new THREE.Group();
+    stunGroup.position.y = 2.1 * scale;
+    stunGroup.visible = false;
+    root.add(stunGroup);
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.55 * scale, 0.72 * scale, 24),
+      new THREE.MeshBasicMaterial({ color: 0xff4d6d, side: THREE.DoubleSide, transparent: true, opacity: 0.65 })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.04;
+    root.add(ring);
+
+    return { root, gltfInst, stunGroup };
+  },
+
   createMonster(kind, scale = 1.0) {
+    if (kind === 'boss_ice') {
+      return this.createDragonBoss(0x1864ab, 0x22d3ee, scale);
+    }
+    if (kind === 'final_boss') {
+      return this.createDragonBoss(0x3b0a1a, 0xff2b55, scale);
+    }
+    if (kind === 'boss_cyclops' || kind === 'boss_skeleton') {
+      return this.createCyclopsBoss(kind === 'boss_skeleton' ? 0x8f8a7d : 0x8a2820, scale);
+    }
+
     const root = new THREE.Group();
 
     let modelKey = 'skel_minion';
