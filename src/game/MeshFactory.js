@@ -52,7 +52,10 @@ export const MeshFactory = {
     let gltfParts = null;
     if (gltfInst) {
       riderGroup.add(gltfInst.scene);
-      const getNode = (name) => gltfInst.scene.getObjectByName(name) || null;
+      const getNode = (name) =>
+        gltfInst.scene.getObjectByName(name) ||
+        gltfInst.scene.getObjectByName(name.replace(/\./g, '')) ||
+        null;
       gltfParts = {
         sword1H: getNode('1H_Sword'),
         sword2H: getNode('2H_Sword'),
@@ -108,8 +111,13 @@ export const MeshFactory = {
     const mythicSwordDecor = new THREE.Group();
     mythicSwordDecor.visible = false;
 
-    if (gltfParts && gltfParts.handR) {
-      gltfParts.handR.add(swordPivot);
+    if (gltfParts) {
+      if (gltfParts.handR) {
+        gltfParts.handR.add(swordPivot);
+      } else {
+        swordPivot.position.set(-0.38, 0.86, 0.22);
+        riderGroup.add(swordPivot);
+      }
     } else {
       const blade = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.03, 1.05), bladeMat);
       blade.position.z = 0.76;
