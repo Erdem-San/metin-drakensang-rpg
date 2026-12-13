@@ -66,8 +66,8 @@ export const MeshFactory = {
         upperLegL: getNode('upperleg.l'),
         upperLegR: getNode('upperleg.r'),
       };
-      // Hide ALL built-in Knight.glb swords & extra shields so no ugly dark stick appears
-      for (const k of ['sword1H', 'sword2H', 'swordOffhand', 'shieldRect', 'shieldSpike', 'shieldRound', 'shieldBadge']) {
+      // Hide extra offhand/duplicate shields & 2H sword by default; keep Knight.glb's own 1H_Sword!
+      for (const k of ['sword2H', 'swordOffhand', 'shieldRect', 'shieldSpike', 'shieldRound', 'shieldBadge']) {
         if (gltfParts[k]) gltfParts[k].visible = false;
       }
     } else {
@@ -95,7 +95,7 @@ export const MeshFactory = {
       riderGroup.add(shieldGroup);
     }
 
-    // Sleek Tapered Fantasy Sword attached cleanly to handslot.r (no leftover dark stick!)
+    // Sword Light & Fallback (use Knight.glb's own built-in sword when loaded; no extra custom sword!)
     const swordPivot = new THREE.Group();
     const bladeMat = new THREE.MeshStandardMaterial({
       color: 0xdce6f2,
@@ -105,48 +105,19 @@ export const MeshFactory = {
       emissiveIntensity: 0,
     });
     const bladeGroup = new THREE.Group();
-    const hilt = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.035, 0.035, 0.24, 8),
-      new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.8 })
-    );
-    hilt.rotation.x = Math.PI / 2;
-    hilt.position.z = 0.08;
-    const guard = new THREE.Mesh(
-      new THREE.BoxGeometry(0.32, 0.05, 0.07),
-      new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85, roughness: 0.25 })
-    );
-    guard.position.z = 0.22;
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.03, 1.05), bladeMat);
-    blade.position.z = 0.76;
-    blade.castShadow = true;
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.22, 4), bladeMat);
-    tip.rotation.x = Math.PI / 2;
-    tip.rotation.y = Math.PI / 4;
-    tip.position.z = 1.38;
-    bladeGroup.add(hilt, guard, blade, tip);
-
     const mythicSwordDecor = new THREE.Group();
-    const wingMat = new THREE.MeshStandardMaterial({
-      color: 0x38d9a9,
-      metalness: 0.85,
-      roughness: 0.2,
-    });
-    const wingL = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.3, 4), wingMat);
-    wingL.position.set(-0.15, 0.02, 0.3);
-    wingL.rotation.z = 0.85;
-    wingL.rotation.x = Math.PI / 2;
-    const wingR = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.3, 4), wingMat);
-    wingR.position.set(0.15, 0.02, 0.3);
-    wingR.rotation.z = -0.85;
-    wingR.rotation.x = Math.PI / 2;
-    mythicSwordDecor.add(wingL, wingR);
     mythicSwordDecor.visible = false;
-    bladeGroup.add(mythicSwordDecor);
 
-    swordPivot.add(bladeGroup);
-    // Attach to Knight's right-hand side (-X in riderGroup space) so it NEVER overlaps the left-hand shield (+X)
-    swordPivot.position.set(-0.38, 0.86, 0.22);
-    riderGroup.add(swordPivot);
+    if (gltfParts && gltfParts.handR) {
+      gltfParts.handR.add(swordPivot);
+    } else {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.03, 1.05), bladeMat);
+      blade.position.z = 0.76;
+      bladeGroup.add(blade);
+      swordPivot.add(bladeGroup);
+      swordPivot.position.set(0.5, 1.05, 0.14);
+      riderGroup.add(swordPivot);
+    }
 
     const swordLight = new THREE.PointLight(0x00e5ff, 0, 6);
     swordPivot.add(swordLight);

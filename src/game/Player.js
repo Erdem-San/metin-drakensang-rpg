@@ -680,18 +680,28 @@ export class Player {
       time
     );
 
-    // Toggle Knight.glb Shield & Helmet (built-in GLB swords stay hidden; sleek custom blade used instead)
+    // Toggle Knight.glb's own built-in Sword, Shield & Helmet
+    const wLvl = weapon ? weapon.level || 0 : 0;
+    const wTpl = weapon ? ITEM_TEMPLATES[weapon.templateId] : null;
+    const is2H = Boolean(wTpl && wTpl.twoHanded);
+
     if (this.gltfParts) {
       const isHighShield = Boolean(shield && (shield.templateId === 'falcon_shield' || shield.templateId === 'titan_shield'));
       if (this.gltfParts.shieldRect) this.gltfParts.shieldRect.visible = Boolean(shield && !isHighShield);
       if (this.gltfParts.shieldSpike) this.gltfParts.shieldSpike.visible = Boolean(shield && isHighShield);
       if (this.gltfParts.helmet) this.gltfParts.helmet.visible = Boolean(helmet);
+      if (this.gltfParts.sword1H) this.gltfParts.sword1H.visible = Boolean(weapon && !is2H);
+      if (this.gltfParts.sword2H) this.gltfParts.sword2H.visible = Boolean(weapon && is2H);
+      if (this.gltfParts.swordOffhand) this.gltfParts.swordOffhand.visible = false;
 
-      const applyStaticNodeTint = (node, lvl) => {
+      const applyStaticNodeTint = (node, lvl, forceBlueAura = false) => {
         if (!node) return;
         node.traverse((o) => {
           if (o.isMesh && o.material && o.material.emissive) {
-            if (lvl >= 9) {
+            if (forceBlueAura) {
+              o.material.emissive.setHex(0x00a8ff);
+              o.material.emissiveIntensity = 0.95;
+            } else if (lvl >= 9) {
               o.material.emissive.setHex(0x2563eb);
               o.material.emissiveIntensity = 0.22;
             } else if (lvl === 8) {
@@ -710,6 +720,8 @@ export class Player {
 
       applyStaticNodeTint(isHighShield ? this.gltfParts.shieldSpike : this.gltfParts.shieldRect, shield ? shield.level : 0);
       applyStaticNodeTint(this.gltfParts.helmet, helmet ? helmet.level : 0);
+      const activeGltfSword = is2H ? this.gltfParts.sword2H : this.gltfParts.sword1H;
+      applyStaticNodeTint(activeGltfSword, wLvl, this.auraTimer > 0);
     }
 
     this.shieldGroup.visible = Boolean(shield && !this.gltfParts);
@@ -742,16 +754,9 @@ export class Player {
       this.applyTierGlow(this.helmetMat, helmet.level, helmHex, Boolean(helmTpl?.mythic), time);
     }
 
-    // Sleek Sword Visuals: Hava Kilici turns the sword blade itself glowing BLUE; +7/+8/+9 adds static tint + sparkle dots!
     this.swordPivot.visible = Boolean(weapon);
-    const wLvl = weapon ? weapon.level || 0 : 0;
-    if (weapon) {
-      const tpl = ITEM_TEMPLATES[weapon.templateId];
-      const is2H = Boolean(tpl && tpl.twoHanded);
-      const isMythic = Boolean(tpl && tpl.mythic);
+    if (weapon && !this.gltfParts) {
       this.bladeGroup.scale.set(is2H ? 1.25 : 1, 1, is2H ? 1.38 : 1);
-      this.mythicSwordDecor.visible = isMythic;
-
       if (this.auraTimer > 0) {
         this.bladeMat.color.setHex(0x38bdf8);
         this.bladeMat.emissive.setHex(0x0284c7);
