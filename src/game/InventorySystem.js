@@ -417,17 +417,24 @@ export class InventorySystem {
     return { count, totalEarned };
   }
 
-  buyItem(templateId) {
+  buyItem(templateId, quantity = 1) {
     const tpl = ITEM_TEMPLATES[templateId];
     if (!tpl) return { ok: false, reason: 'Ürün bulunamadı.' };
-    if (this.gold < tpl.buyPrice) {
-      return { ok: false, reason: `Yetersiz Altın! Gereken: ${tpl.buyPrice} Altın.` };
+    const qty = tpl.stackable ? Math.max(1, Math.floor(quantity)) : 1;
+    const totalCost = tpl.buyPrice * qty;
+    if (this.gold < totalCost) {
+      return { ok: false, reason: `Yetersiz Altın! Gereken: ${totalCost} Altın.` };
     }
-    const added = this.addItem(templateId, 0, 1, true);
+    const added = this.addItem(templateId, 0, qty, true);
     if (!added) return { ok: false, reason: 'Envanter dolu!' };
-    this.gold -= tpl.buyPrice;
+    this.gold -= totalCost;
     this.notify();
-    return { ok: true, name: tpl.upgradeable ? `+0 ${tpl.name}` : tpl.name, cost: tpl.buyPrice };
+    const baseName = tpl.upgradeable ? `+0 ${tpl.name}` : tpl.name;
+    return {
+      ok: true,
+      name: qty > 1 ? `${qty}x ${baseName}` : baseName,
+      cost: totalCost,
+    };
   }
 
   notify() {

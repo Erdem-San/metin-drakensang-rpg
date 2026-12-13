@@ -1210,25 +1210,39 @@ function renderShopUI() {
 
     const card = document.createElement('div');
     card.className = 'shop-card';
+    const buyControlsHtml = tpl.stackable
+      ? `
+        <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">
+          <button class="shop-buy-btn" data-qty="1" type="button" style="flex:1;min-width:52px;">x1 (${tpl.buyPrice})</button>
+          <button class="shop-buy-btn" data-qty="10" type="button" style="flex:1;min-width:56px;">x10 (${tpl.buyPrice * 10})</button>
+          <button class="shop-buy-btn" data-qty="50" type="button" style="flex:1;min-width:60px;">x50 (${tpl.buyPrice * 50})</button>
+          <button class="shop-buy-btn" data-qty="100" type="button" style="flex:1;min-width:64px;">x100 (${tpl.buyPrice * 100})</button>
+        </div>
+      `
+      : `<button class="shop-buy-btn" data-qty="1" type="button">Satın Al (${tpl.buyPrice} Altın)</button>`;
+
     card.innerHTML = `
       <div class="shop-card-top ${tpl.rare ? 'rare-text' : ''}"><span>${tpl.icon}</span><span>${tpl.upgradeable ? `+0 ${tpl.name}` : tpl.name}</span></div>
       <div class="shop-card-stats">Lv.${tpl.reqLevel || 1} · ${statsParts.join(' · ') || 'Malzeme'}</div>
-      <button class="shop-buy-btn" type="button">Satın Al (${tpl.buyPrice} Altın)</button>
+      ${buyControlsHtml}
     `;
     const fakeItem = { uid: 'shop-preview', templateId: tplId, level: 0, count: 1 };
     card.addEventListener('mouseenter', (e) => showItemTooltip(fakeItem, e, false));
     card.addEventListener('mousemove', moveItemTooltip);
     card.addEventListener('mouseleave', hideItemTooltip);
-    card.querySelector('.shop-buy-btn').addEventListener('click', () => {
-      const res = inventory.buyItem(tplId);
-      if (res.ok) {
-        soundFX.playPickup();
-        showToast(`${res.name} satın alındı! (-${res.cost} Altın)`);
-        saveGameNow();
-      } else {
-        showToast(res.reason);
-      }
-    });
+    for (const btn of card.querySelectorAll('.shop-buy-btn')) {
+      btn.addEventListener('click', () => {
+        const qty = Number(btn.dataset.qty || 1);
+        const res = inventory.buyItem(tplId, qty);
+        if (res.ok) {
+          soundFX.playPickup();
+          showToast(`${res.name} satın alındı! (-${res.cost} Altın)`);
+          saveGameNow();
+        } else {
+          showToast(res.reason);
+        }
+      });
+    }
     shopGrid.appendChild(card);
   }
 }

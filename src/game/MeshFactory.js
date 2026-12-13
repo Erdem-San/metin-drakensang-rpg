@@ -144,14 +144,9 @@ export const MeshFactory = {
     bladeGroup.add(mythicSwordDecor);
 
     swordPivot.add(bladeGroup);
-    if (gltfParts && gltfParts.handR) {
-      swordPivot.position.set(0, 0.04, 0.02);
-      swordPivot.rotation.set(-Math.PI / 2, 0, 0);
-      gltfParts.handR.add(swordPivot);
-    } else {
-      swordPivot.position.set(0.5, 1.05, 0.14);
-      riderGroup.add(swordPivot);
-    }
+    // Attach to Knight's right-hand side (-X in riderGroup space) so it NEVER overlaps the left-hand shield (+X)
+    swordPivot.position.set(-0.38, 0.86, 0.22);
+    riderGroup.add(swordPivot);
 
     const swordLight = new THREE.PointLight(0x00e5ff, 0, 6);
     swordPivot.add(swordLight);
