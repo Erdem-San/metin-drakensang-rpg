@@ -428,7 +428,9 @@ export class Player {
     if (!spec) return;
 
     if (this.cooldowns[skillId] > 0) {
-      this.onToast(`${spec.name} bekleme süresinde (${this.cooldowns[skillId].toFixed(1)}s)`);
+      if (skillId !== 'chain_lightning') {
+        this.onToast(`${spec.name} bekleme süresinde (${this.cooldowns[skillId].toFixed(1)}s)`);
+      }
       return;
     }
     if (this.mp < spec.mpCost) {
