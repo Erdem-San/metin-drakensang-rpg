@@ -419,6 +419,7 @@ export class VFXManager {
       const eff = this.effects[i];
       eff.age += dt;
       if (eff.age >= eff.duration) {
+        eff.onUpdate(1, eff);
         this.scene.remove(eff.mesh);
         eff.mesh.traverse((o) => {
           if (o.geometry) o.geometry.dispose();

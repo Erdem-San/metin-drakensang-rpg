@@ -1320,6 +1320,14 @@ canvas.addEventListener('mousedown', (event) => {
 
 window.addEventListener('mousemove', (event) => {
   lastPointerClient = { x: event.clientX, y: event.clientY };
+  const rect = canvas.getBoundingClientRect();
+  pointerNdc.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  pointerNdc.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointerNdc, camera);
+  const groundHits = raycaster.intersectObjects(world.groundMeshes, false);
+  if (groundHits.length > 0) {
+    player.mouseWorld = { x: groundHits[0].point.x, z: groundHits[0].point.z };
+  }
   if (isHoldingMove) updateGroundMoveFromClient(event.clientX, event.clientY, false);
 });
 
@@ -2191,6 +2199,7 @@ function updateHUD(dt) {
     const cdEl = slot.querySelector('.skill-cd');
     if (id === 'aura') slot.classList.toggle('active-buff', player.auraTimer > 0);
     if (id === 'stealth') slot.classList.toggle('active-buff', player.stealthTimer > 0);
+    if (id === 'shadow_step') slot.classList.toggle('active-buff', player.shadowStepTimer > 0);
     if (id === 'arcane_shield') slot.classList.toggle('active-buff', player.arcaneShieldTimer > 0);
     const cd = player.cooldowns[id] || 0;
     if (cd > 0) {
@@ -2207,6 +2216,9 @@ function updateHUD(dt) {
   }
   if (player.stealthTimer > 0) {
     buffs.push(`<div class="buff-pill">🥷 Kamuflaj (Görünmez): ${player.stealthTimer.toFixed(1)}s</div>`);
+  }
+  if (player.shadowStepTimer > 0) {
+    buffs.push(`<div class="buff-pill">💨 Hafif Adım (+Hız & Can Yenileme): ${player.shadowStepTimer.toFixed(1)}s</div>`);
   }
   if (player.arcaneShieldTimer > 0) {
     buffs.push(`<div class="buff-pill">🛡️ Büyü Kalkanı (-%35 Hasar): ${player.arcaneShieldTimer.toFixed(1)}s</div>`);

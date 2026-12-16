@@ -53,8 +53,11 @@ export class Player {
     this.cooldowns = {};
     this.auraTimer = 0;
     this.stealthTimer = 0;
+    this.shadowStepTimer = 0;
+    this.shadowStepRegenTick = 0;
     this.arcaneShieldTimer = 0;
     this.dashState = null;
+    this.mouseWorld = null;
 
     this.onEnemyDamageCallback = null;
     this.onActionVfxCallback = null;
@@ -181,7 +184,8 @@ export class Player {
   getMoveSpeed() {
     const base = PLAYER_CONFIG.moveSpeed + this.getClassSpec().speedBonus + this.inventory.getTotalStats().speed;
     const stealthBoost = this.stealthTimer > 0 ? 1.15 : 1.0;
-    return (this.mounted ? base * PLAYER_CONFIG.mountedSpeedBonus : base) * stealthBoost;
+    const shadowStepBoost = this.shadowStepTimer > 0 ? SKILLS.shadow_step.speedMultiplier : 1.0;
+    return (this.mounted ? base * PLAYER_CONFIG.mountedSpeedBonus : base) * stealthBoost * shadowStepBoost;
   }
 
   getAttackCooldown() {
@@ -536,6 +540,16 @@ export class Player {
       return;
     }
 
+    if (skillId === 'shadow_step') {
+      this.shadowStepTimer = spec.duration;
+      this.shadowStepRegenTick = 0.25;
+      soundFX.playAura();
+      this.vfx.spawnShockwave(this.x, this.z, 0x22c55e, 2.4);
+      this.vfx.spawnFloatingText(this.x, 2.4, this.z, `Hafif Adım (+Hız & Can Yenileme ${spec.duration}s)!`, 'aura-hit');
+      this.emitActionVfx('shockwave', { x: this.x, z: this.z, color: 0x22c55e, scale: 2.4 });
+      return;
+    }
+
     if (skillId === 'rolling_dagger') {
       const stealthMult = this.consumeStealthBonus();
       soundFX.playWhirl();
@@ -566,12 +580,20 @@ export class Player {
       this.vfx.spawnPoisonCloud(tx, tz, spec.radius);
       this.emitActionVfx('poison_cloud', { x: tx, z: tz, radius: spec.radius });
       const dmg = Math.round(this.getAttackPower() * spec.damageMultiplier * stealthMult);
-      const tickDmg = Math.max(8, Math.round(this.getAttackPower() * 0.45));
+      const tickDmg = Math.max(10, Math.round(this.getAttackPower() * 0.42));
       const hits = enemies.getAliveInRadius(tx, tz, spec.radius, this.currentDungeonId);
       for (const e of hits) {
-        this.applyDamageToEnemy(e, dmg, 'poison-hit', 0.3, { poison: spec.poisonDuration, poisonDmg: tickDmg });
-        if (e.alive && e.type !== 'metin') {
+        const poisoned = Math.random() <= (spec.poisonChance || 0.65);
+        this.applyDamageToEnemy(
+          e,
+          dmg,
+          'poison-hit',
+          0.3,
+          poisoned ? { poison: spec.poisonDuration, poisonDmg: tickDmg } : {}
+        );
+        if (poisoned && e.alive && e.type !== 'metin') {
           e.applyPoison(spec.poisonDuration, tickDmg);
+          this.vfx.spawnFloatingText(e.x, 2.75, e.z, `☠️ ZEHİRLENDİ (${spec.poisonDuration}s)!`, 'poison-hit');
         }
       }
       return;
@@ -694,6 +716,33 @@ export class Player {
       return;
     }
 
+    if (skillId === 'mage_teleport') {
+      const targetPt = this.mouseWorld || {
+        x: this.x + Math.sin(this.yaw) * 6.5,
+        z: this.z + Math.cos(this.yaw) * 6.5,
+      };
+      const dx = targetPt.x - this.x;
+      const dz = targetPt.z - this.z;
+      const dist = Math.hypot(dx, dz) || 1;
+      const travel = Math.min(dist, spec.maxDistance);
+      const nx = this.x + (dx / dist) * travel;
+      const nz = this.z + (dz / dist) * travel;
+      const enemyObs = enemies.getStaticObstacles(this.currentDungeonId);
+      const resolved = this.resolvePosition(nx, nz, enemyObs);
+
+      soundFX.playDash();
+      this.vfx.spawnShockwave(this.x, this.z, 0x38bdf8, 2.0);
+      this.emitActionVfx('shockwave', { x: this.x, z: this.z, color: 0x38bdf8, scale: 2.0 });
+      this.x = resolved.x;
+      this.z = resolved.z;
+      this.yaw = Math.atan2(dx, dz);
+      this.moveDest = null;
+      this.vfx.spawnShockwave(this.x, this.z, 0x7dd3fc, 2.4);
+      this.emitActionVfx('shockwave', { x: this.x, z: this.z, color: 0x7dd3fc, scale: 2.4 });
+      this.vfx.spawnFloatingText(this.x, 2.3, this.z, '✨ Işınlandı!', 'aura-hit');
+      return;
+    }
+
     if (skillId === 'chain_lightning') {
       const primary =
         this.targetEnemy &&
@@ -701,29 +750,28 @@ export class Player {
         Math.hypot(this.targetEnemy.x - this.x, this.targetEnemy.z - this.z) <= spec.range + 2
           ? this.targetEnemy
           : enemies.findClosestInRange(this.x, this.z, spec.range, this.currentDungeonId);
-      this.swingAnimTimer = 0.25;
+      const cx = primary ? primary.x : (this.mouseWorld?.x ?? this.x + Math.sin(this.yaw) * 8);
+      const cz = primary ? primary.z : (this.mouseWorld?.z ?? this.z + Math.cos(this.yaw) * 8);
+
+      this.swingAnimTimer = 0.28;
+      this.yaw = Math.atan2(cx - this.x, cz - this.z);
       soundFX.playDash();
-      if (!primary) {
-        const px = this.x + Math.sin(this.yaw) * 9;
-        const pz = this.z + Math.cos(this.yaw) * 9;
-        this.vfx.spawnChainLightning([{ x: this.x, z: this.z }, { x: px, z: pz }]);
+
+      const hits = enemies.getAliveInRadius(cx, cz, spec.radius, this.currentDungeonId);
+      if (hits.length === 0) {
+        this.vfx.spawnChainLightning([{ x: this.x, z: this.z }, { x: cx, z: cz }]);
         return;
       }
-      this.yaw = Math.atan2(primary.x - this.x, primary.z - this.z);
-      const targets = [primary];
-      const nearby = enemies
-        .getAliveInRadius(primary.x, primary.z, 7.0, this.currentDungeonId)
-        .filter((e) => e.uid !== primary.uid)
-        .slice(0, 3);
-      targets.push(...nearby);
 
-      const pts = [{ x: this.x, z: this.z }, ...targets.map((t) => ({ x: t.x, z: t.z }))];
+      const pts = [{ x: this.x, z: this.z }, ...hits.slice(0, 8).map((t) => ({ x: t.x, z: t.z }))];
       this.vfx.spawnChainLightning(pts);
+      this.vfx.spawnShockwave(cx, cz, 0x38bdf8, spec.radius);
+      this.vfx.spawnFloatingText(cx, 2.9, cz, '⚡ ŞİMŞEK FIRTINASI!', 'stun-hit');
       this.emitActionVfx('lightning', { points: pts });
 
       const dmg = Math.round(this.getAttackPower() * spec.damageMultiplier);
-      for (const e of targets) {
-        this.applyDamageToEnemy(e, dmg, 'stun-hit', 0.4, { stun: spec.stunDuration });
+      for (const e of hits) {
+        this.applyDamageToEnemy(e, dmg, 'stun-hit', 0.45, { stun: spec.stunDuration });
         if (e.alive && e.type !== 'metin') e.stun(spec.stunDuration);
       }
     }
@@ -1201,6 +1249,19 @@ export class Player {
     }
     if (this.auraTimer > 0) this.auraTimer = Math.max(0, this.auraTimer - dt);
     if (this.stealthTimer > 0) this.stealthTimer = Math.max(0, this.stealthTimer - dt);
+    if (this.shadowStepTimer > 0) {
+      this.shadowStepTimer = Math.max(0, this.shadowStepTimer - dt);
+      this.shadowStepRegenTick -= dt;
+      if (this.shadowStepRegenTick <= 0 && !this.dead) {
+        this.shadowStepRegenTick = 1.0;
+        const maxHpNow = this.getMaxHp();
+        const healAmt = Math.max(15, Math.round(maxHpNow * SKILLS.shadow_step.regenPctPerSec));
+        if (this.hp < maxHpNow) {
+          this.hp = Math.min(maxHpNow, this.hp + healAmt);
+          this.vfx.spawnFloatingText(this.x, 2.25, this.z, `+${healAmt} HP`, 'heal-hit');
+        }
+      }
+    }
     if (this.arcaneShieldTimer > 0) this.arcaneShieldTimer = Math.max(0, this.arcaneShieldTimer - dt);
     if (this.attackTimer > 0) this.attackTimer = Math.max(0, this.attackTimer - dt);
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
