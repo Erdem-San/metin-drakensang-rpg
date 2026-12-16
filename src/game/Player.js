@@ -552,6 +552,7 @@ export class Player {
       const endZ = this.z + (dz / dist) * travel;
       this.yaw = Math.atan2(dx, dz);
       this.invulnTimer = Math.max(this.invulnTimer, spec.invulnDuration);
+      this.targetEnemy = null;
       this.moveDest = null;
 
       soundFX.playDash();
@@ -775,6 +776,7 @@ export class Player {
       this.x = resolved.x;
       this.z = resolved.z;
       this.yaw = Math.atan2(dx, dz);
+      this.targetEnemy = null;
       this.moveDest = null;
       this.vfx.spawnShockwave(this.x, this.z, 0x7dd3fc, 2.4);
       this.emitActionVfx('shockwave', { x: this.x, z: this.z, color: 0x7dd3fc, scale: 2.4 });
