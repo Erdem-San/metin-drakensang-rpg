@@ -328,8 +328,13 @@ function enterGameWithCharacter(account, character) {
   player.clanName = sd.clanName || character.clanName || null;
 
   const classDefaults = CLASS_QUICKBARS[character.classId] || DEFAULT_QUICKBAR_ORDER;
-  if (Array.isArray(sd.quickBarOrder) && sd.quickBarOrder.length === classDefaults.length) {
-    quickBarOrder = sd.quickBarOrder;
+  const savedQb = sd.quickBarOrder;
+  const hasAllClassSkills =
+    Array.isArray(savedQb) &&
+    savedQb.length === classDefaults.length &&
+    classDefaults.every((entry) => savedQb.includes(entry));
+  if (hasAllClassSkills) {
+    quickBarOrder = savedQb;
   } else {
     quickBarOrder = [...classDefaults];
   }
@@ -1409,8 +1414,8 @@ window.addEventListener('keydown', (e) => {
 
   player.keys.add(e.code);
 
-  // Keys 1-7 trigger the reordered quickbar slots!
-  if (['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7'].includes(e.code)) {
+  // Keys 1-8 trigger the reordered quickbar slots!
+  if (['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'].includes(e.code)) {
     const idx = Number(e.code.replace('Digit', '')) - 1;
     triggerQuickSlot(quickBarOrder[idx]);
     return;

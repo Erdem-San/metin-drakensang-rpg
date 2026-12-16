@@ -490,7 +490,11 @@ export class Player {
       return;
     }
 
-    if (skillId === 'dash') {
+    if (skillId === 'dash' || skillId === 'warrior_hook') {
+      if (skillId === 'warrior_hook' && this.classId !== 'warrior') {
+        this.onToast('Kanca Atışı sadece Savaşçı sınıfına özeldir!');
+        return;
+      }
       const target =
         this.targetEnemy &&
         this.targetEnemy.alive &&
@@ -510,27 +514,62 @@ export class Player {
         endX = this.x + (dx / dist) * travel;
         endZ = this.z + (dz / dist) * travel;
         this.yaw = Math.atan2(dx, dz);
+        if (skillId === 'warrior_hook') {
+          this.vfx.spawnChainLightning([{ x: this.x, z: this.z }, { x: target.x, z: target.z }]);
+          this.emitActionVfx('lightning', { points: [{ x: this.x, z: this.z }, { x: target.x, z: target.z }] });
+        }
       } else {
         endX = this.x + Math.sin(this.yaw) * 4.5;
         endZ = this.z + Math.cos(this.yaw) * 4.5;
       }
 
       soundFX.playDash();
-      this.vfx.spawnShockwave(this.x, this.z, 0xffaa33, 1.8);
+      this.vfx.spawnShockwave(this.x, this.z, skillId === 'warrior_hook' ? 0x38bdf8 : 0xffaa33, 1.8);
       this.dashState = {
-        kind: 'dash',
+        kind: skillId,
         startX: this.x,
         startZ: this.z,
         endX,
         endZ,
         elapsed: 0,
-        duration: 0.16,
+        duration: skillId === 'warrior_hook' ? 0.14 : 0.16,
         hitTarget: target,
       };
       return;
     }
 
     // --- NINJA SKILLS (METIN2) ---
+    if (skillId === 'ninja_evade') {
+      const targetPt = this.mouseWorld || {
+        x: this.x + Math.sin(this.yaw) * spec.maxDistance,
+        z: this.z + Math.cos(this.yaw) * spec.maxDistance,
+      };
+      const dx = targetPt.x - this.x;
+      const dz = targetPt.z - this.z;
+      const dist = Math.hypot(dx, dz) || 1;
+      const travel = Math.min(dist, spec.maxDistance);
+      const endX = this.x + (dx / dist) * travel;
+      const endZ = this.z + (dz / dist) * travel;
+      this.yaw = Math.atan2(dx, dz);
+      this.invulnTimer = Math.max(this.invulnTimer, spec.invulnDuration);
+      this.moveDest = null;
+
+      soundFX.playDash();
+      this.vfx.spawnStealthSmoke(this.x, this.z);
+      this.vfx.spawnFloatingText(this.x, 2.35, this.z, '🤸 Sıyrıldı!', 'aura-hit');
+      this.emitActionVfx('stealth_smoke', { x: this.x, z: this.z });
+      this.dashState = {
+        kind: 'ninja_evade',
+        startX: this.x,
+        startZ: this.z,
+        endX,
+        endZ,
+        elapsed: 0,
+        duration: 0.14,
+        hitTarget: null,
+      };
+      return;
+    }
     if (skillId === 'stealth') {
       this.stealthTimer = spec.duration;
       soundFX.playAura();
@@ -750,28 +789,32 @@ export class Player {
         Math.hypot(this.targetEnemy.x - this.x, this.targetEnemy.z - this.z) <= spec.range + 2
           ? this.targetEnemy
           : enemies.findClosestInRange(this.x, this.z, spec.range, this.currentDungeonId);
-      const cx = primary ? primary.x : (this.mouseWorld?.x ?? this.x + Math.sin(this.yaw) * 8);
-      const cz = primary ? primary.z : (this.mouseWorld?.z ?? this.z + Math.cos(this.yaw) * 8);
 
-      this.swingAnimTimer = 0.28;
-      this.yaw = Math.atan2(cx - this.x, cz - this.z);
+      this.swingAnimTimer = 0.18;
       soundFX.playDash();
 
-      const hits = enemies.getAliveInRadius(cx, cz, spec.radius, this.currentDungeonId);
-      if (hits.length === 0) {
-        this.vfx.spawnChainLightning([{ x: this.x, z: this.z }, { x: cx, z: cz }]);
+      if (!primary) {
+        const px = this.mouseWorld?.x ?? this.x + Math.sin(this.yaw) * 9;
+        const pz = this.mouseWorld?.z ?? this.z + Math.cos(this.yaw) * 9;
+        this.yaw = Math.atan2(px - this.x, pz - this.z);
+        this.vfx.spawnChainLightning([{ x: this.x, z: this.z }, { x: px, z: pz }]);
         return;
       }
 
-      const pts = [{ x: this.x, z: this.z }, ...hits.slice(0, 8).map((t) => ({ x: t.x, z: t.z }))];
+      this.yaw = Math.atan2(primary.x - this.x, primary.z - this.z);
+      const chainPool = enemies
+        .getAliveInRadius(primary.x, primary.z, spec.chainRadius || 7.5, this.currentDungeonId)
+        .filter((e) => e.uid !== primary.uid)
+        .slice(0, (spec.maxTargets || 5) - 1);
+      const targets = [primary, ...chainPool];
+
+      const pts = [{ x: this.x, z: this.z }, ...targets.map((t) => ({ x: t.x, z: t.z }))];
       this.vfx.spawnChainLightning(pts);
-      this.vfx.spawnShockwave(cx, cz, 0x38bdf8, spec.radius);
-      this.vfx.spawnFloatingText(cx, 2.9, cz, '⚡ ŞİMŞEK FIRTINASI!', 'stun-hit');
       this.emitActionVfx('lightning', { points: pts });
 
       const dmg = Math.round(this.getAttackPower() * spec.damageMultiplier);
-      for (const e of hits) {
-        this.applyDamageToEnemy(e, dmg, 'stun-hit', 0.45, { stun: spec.stunDuration });
+      for (const e of targets) {
+        this.applyDamageToEnemy(e, dmg, 'stun-hit', 0.3, { stun: spec.stunDuration });
         if (e.alive && e.type !== 'metin') e.stun(spec.stunDuration);
       }
     }
@@ -1361,6 +1404,18 @@ export class Player {
           this.vfx.spawnSlashArc(this.x, this.z, this.yaw, 0xc084fc);
           for (const e of hits) {
             this.applyDamageToEnemy(e, dmg, 'skill-hit', 0.9);
+          }
+        } else if (dashInfo.kind === 'ninja_evade') {
+          this.vfx.spawnStealthSmoke(this.x, this.z);
+        } else if (dashInfo.kind === 'warrior_hook') {
+          if (hit && hit.alive) {
+            const dmg = Math.round(this.getAttackPower() * SKILLS.warrior_hook.damageMultiplier);
+            this.applyDamageToEnemy(hit, dmg, 'stun-hit', 0.4, { stun: SKILLS.warrior_hook.stunDuration });
+            if (hit.type !== 'metin') {
+              hit.stun(SKILLS.warrior_hook.stunDuration);
+              this.vfx.spawnFloatingText(hit.x, 2.65, hit.z, '🧊 DONDU (2s)!', 'stun-hit');
+            }
+            this.vfx.spawnShockwave(hit.x, hit.z, 0x38bdf8, 2.2);
           }
         } else if (hit && hit.alive) {
           const dmg = Math.round(this.getAttackPower() * SKILLS.dash.damageMultiplier);
